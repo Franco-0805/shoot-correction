@@ -6,6 +6,7 @@ import ImageIO
 struct Checks {
     static func main() async throws {
         phases()
+        try evaluation()
         if CommandLine.arguments.contains("--phases-only") { return }
         var pose = Pose(points: [.shoulder: CGPoint(x:0.25,y:0), .elbow: CGPoint(x:0.5,y:0.5), .wrist: CGPoint(x:0.75,y:0)], aspect: 2)
         precondition(abs(pose.elbow! - 90) < 0.001)
@@ -47,6 +48,9 @@ struct Checks {
         try await makeMovie(moving, moving: true)
         let tracked = try await Video.analyze(moving, view: .right) { _ in }
         try checkTracking(tracked)
+        let replay = try await Video.analyze(moving, view: .left, useBundled: false) { _ in }
+        precondition(replay.id == tracked.id && imported.id != tracked.id)
+        print("PASS · reimported movie identity and distinct movie exclusion")
         let file = URL(fileURLWithPath: "Models/YOLOv3Int8LUT.mlmodel")
         if FileManager.default.fileExists(atPath: file.path) {
             let model = try SportsBall(url: file)

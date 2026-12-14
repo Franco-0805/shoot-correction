@@ -1,4 +1,5 @@
 import AVFoundation
+import CryptoKit
 import Vision
 import ImageIO
 import UniformTypeIdentifiers
@@ -15,6 +16,20 @@ enum ImportFailure: LocalizedError {
 }
 
 enum Video {
+    // Identical decoded content should not gain weight when reimported under
+    // another file name. Keep only a 128-bit digest, never the frame bytes.
+    static func contentID(_ samples: [Sample]) -> UUID {
+        var hash = SHA256()
+        for sample in samples {
+            var time = sample.seconds.bitPattern.bigEndian
+            withUnsafeBytes(of: &time) { hash.update(bufferPointer: $0) }
+            hash.update(data: sample.jpeg)
+        }
+        let b = Array(hash.finalize().prefix(16))
+        return UUID(uuid: (b[0],b[1],b[2],b[3],b[4],b[5],b[6],b[7],
+                           b[8],b[9],b[10],b[11],b[12],b[13],b[14],b[15]))
+    }
+
     // A regular time grid bounds work even for 4K slow motion. Retain actual timestamps.
     static func analyze(_ url: URL, view: Viewpoint, hand: Hand = .right,
                         detector: SportsBall? = nil, useBundled: Bool = true,
@@ -44,7 +59,7 @@ enum Video {
         }
         try Task.checkCancellation()
         guard result.count >= 3 else { throw ImportFailure.unreadable }
-        var clip = Clip(frames: result)
+        var clip = Clip(frames: result, id: contentID(result))
         if view != .hands {
             clip.track(hand: hand)
             clip.index = clip.marks[.lift] ?? clip.marks[.release] ?? clip.tracking.path.keys.min() ?? 0

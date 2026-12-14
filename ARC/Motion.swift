@@ -1,11 +1,11 @@
 import Foundation
 
-enum Hand: String, CaseIterable, Identifiable, Sendable {
+enum Hand: String, Codable, CaseIterable, Identifiable, Sendable {
     case right = "Right", left = "Left"
     var id: Self { self }
 }
 
-enum Viewpoint: String, CaseIterable, Identifiable, Sendable {
+enum Viewpoint: String, Codable, CaseIterable, Identifiable, Sendable {
     case right = "Right", left = "Left", front = "Front", back = "Back", hands = "Hands"
     var id: Self { self }
     var isSide: Bool { self == .left || self == .right }
@@ -92,6 +92,7 @@ struct Sample: Sendable {
 }
 
 struct Clip: Sendable {
+    let id: UUID
     let frames: [Sample]
     var index = 0
     var marks: [Moment: Int] = [:]
@@ -100,7 +101,10 @@ struct Clip: Sendable {
     private var dismissed: Set<Moment> = []
     var current: Sample { frames[index] }
 
-    init(frames: [Sample]) { self.frames = frames }
+    init(frames: [Sample], id: UUID = UUID()) {
+        self.frames = frames
+        self.id = id
+    }
 
     mutating func track(hand: Hand) {
         for event in automatic { marks[event] = nil }

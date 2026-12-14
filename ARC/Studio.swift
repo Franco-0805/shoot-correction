@@ -4,9 +4,10 @@ import UniformTypeIdentifiers
 
 @main
 struct ARCApp: App {
+    @StateObject private var library = ReferenceLibrary()
     var body: some Scene {
         WindowGroup {
-            Studio().preferredColorScheme(.light)
+            Studio(library: library).preferredColorScheme(.light)
                 #if os(macOS)
                 .frame(minWidth: 410, minHeight: 650)
                 #endif
@@ -35,11 +36,16 @@ struct Movie: Transferable, Sendable {
 }
 
 struct Slot: Hashable {
+    let type: ShotType
     let view: Viewpoint
     let reference: Bool
 }
 
 struct Studio: View {
+    @ObservedObject var library: ReferenceLibrary
+    @State private var type = ShotType.practice
+    @State private var showReport = false
+    @State private var showLibrary = false
     @State private var view = Viewpoint.right
     @State private var reference = false
     @State private var clips: [Slot:Clip] = [:]
@@ -54,9 +60,9 @@ struct Studio: View {
     @State private var modelHand = Hand.right
     @State private var moment = Moment.lift
     @State private var compare = false
-    private var slot: Slot { Slot(view: view, reference: reference) }
-    private var mine: Clip? { clips[Slot(view: view, reference: false)] }
-    private var model: Clip? { clips[Slot(view: view, reference: true)] }
+    private var slot: Slot { Slot(type: type, view: view, reference: reference) }
+    private var mine: Clip? { clips[Slot(type: type, view: view, reference: false)] }
+    private var model: Clip? { clips[Slot(type: type, view: view, reference: true)] }
 
     var body: some View {
         ZStack {
@@ -64,6 +70,16 @@ struct Studio: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 17) {
                     header
+                    HStack {
+                        Picker("Shot", selection: $type) {
+                            ForEach(ShotType.allCases) { Text($0.rawValue).tag($0) }
+                        }.pickerStyle(.menu)
+                        Spacer()
+                        Button { showLibrary = true } label: {
+                            Label("Library", systemImage: "books.vertical")
+                                .font(.subheadline.bold()).foregroundStyle(Palette.rust)
+                        }
+                    }
                     Picker("Camera position", selection: $view) {
                         ForEach(Viewpoint.allCases) { angle in Text(angle.rawValue).tag(angle) }
                     }.pickerStyle(.segmented)
@@ -83,6 +99,17 @@ struct Studio: View {
                     }
                     let key = slot
                     if let clip = clips[key] {
+                        if view != .hands {
+                            if !reference {
+                                Button { showReport = true } label: {
+                                    ActionLabel(title: "View shot report", icon: "chart.bar.xaxis")
+                                }
+                            }
+                            Button { showLibrary = true } label: {
+                                Label("Save as reference", systemImage: "plus.circle")
+                                    .font(.subheadline.bold()).foregroundStyle(Palette.rust)
+                            }
+                        }
                         Review(clip: Binding(get: { clips[key] ?? clip }, set: { if clips[key] != nil { clips[key] = $0 } }),
                                hand: reference ? modelHand : hand, angle: view, moment: $moment)
                             .id(slot)
@@ -113,7 +140,7 @@ struct Studio: View {
                         }
                     }
                     Divider()
-                    Text("On-device processing · One shot per clip · 0.5–8 s\nSession only. Clips and marks clear when you quit.")
+                    Text("On-device processing · One shot per clip · 0.5–8 s\nClips clear on quit. Saved reference data stays in Library.")
                         .font(.caption).foregroundStyle(.secondary)
                 }.padding(22).frame(maxWidth: 580).frame(maxWidth: .infinity)
             }.disabled(progress != nil)
@@ -139,8 +166,21 @@ struct Studio: View {
         .alert("Couldn’t load clip", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK") { error = nil }
         } message: { Text(error ?? "") }
-        .confirmationDialog("Clear every view and reference?", isPresented: $reset, titleVisibility: .visible) {
+        .confirmationDialog("Clear all session clips? Saved profiles stay in Library.", isPresented: $reset, titleVisibility: .visible) {
             Button("Clear session", role: .destructive) { clips.removeAll(); reference = false }
+        }
+        .sheet(isPresented: $showLibrary) {
+            let active = view == .hands ? nil : clips[slot]
+            LibraryScreen(library: library, shot: active.map {
+                ShotSummary($0, hand: reference ? modelHand : hand, view: view, type: type)
+            })
+        }
+        .sheet(isPresented: $showReport) {
+            if let mine {
+                Dashboard(clip: mine, shot: ShotSummary(mine, hand: hand, view: view, type: type),
+                          reference: model.map { ShotSummary($0, hand: modelHand, view: view, type: type) },
+                          saved: library.profiles)
+            }
         }
         .sheet(isPresented: $compare) {
             if let mine, let model {

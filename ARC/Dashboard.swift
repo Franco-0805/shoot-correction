@@ -1,0 +1,226 @@
+import SwiftUI
+
+struct LibraryScreen: View {
+    @ObservedObject var library: ReferenceLibrary
+    let shot: ShotSummary?
+    @State private var name = ""
+    @State private var pending: PlayerProfile?
+    @State private var error: String?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    Text("References").font(.largeTitle.bold())
+                    Spacer()
+                    Button("Done") { dismiss() }
+                }
+                if library.unreadable {
+                    Text(LibraryError.unavailable.localizedDescription).foregroundStyle(Palette.rust)
+                } else if let shot {
+                    Text("\(shot.type.rawValue) · \(shot.view.rawValue) view · \(shot.hand.rawValue) hand")
+                        .font(.subheadline)
+                    if shot.readings.isEmpty {
+                        Text("No measurements to save. Review the event markers first.")
+                    } else {
+                        TextField("Player or style name", text: $name)
+                            .textFieldStyle(.roundedBorder)
+                        Text("Reuse a name to add another shot with the same view, shooting hand and shot type. Only the name and measurement data stay on this device.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        Button {
+                            do { try library.save(shot, as: name); dismiss() }
+                            catch { self.error = error.localizedDescription }
+                        } label: { ActionLabel(title: "Save measurements", icon: "plus") }
+                        .buttonStyle(.plain).disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                } else {
+                    Text("Import a shot and choose Save as reference. You can build a profile from several clips.")
+                }
+                Divider()
+                Text("Local profiles · \(library.profiles.count)").font(.title3.bold())
+                ForEach(library.profiles) { profile in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(profile.name).font(.headline)
+                            Text("\(profile.type.rawValue) · \(profile.view.rawValue) view")
+                            Text("\(profile.hand.rawValue) hand · \(profile.shots.count) samples")
+                        }.font(.subheadline)
+                        Spacer()
+                        if let shot, profile.matches(shot), profile.hand == shot.hand {
+                            Button("Use name") { name = profile.name }.font(.caption)
+                        }
+                        Button { pending = profile } label: { Image(systemName: "trash") }
+                            .accessibilityLabel("Delete " + profile.name)
+                    }
+                    Divider()
+                }
+                if let error { Text(error).foregroundStyle(Palette.rust) }
+            }.padding(22)
+        }.background(Palette.paper).foregroundStyle(Palette.ink).tint(Palette.rust)
+        .confirmationDialog("Delete this local profile and all its samples?", isPresented: Binding(
+            get: { pending != nil }, set: { if !$0 { pending = nil } }
+        ), titleVisibility: .visible, presenting: pending) { profile in
+            Button("Delete " + profile.name, role: .destructive) {
+                do { try library.remove(profile.id) } catch { self.error = error.localizedDescription }
+            }
+        }
+        #if os(macOS)
+        .frame(width: 500, height: 620)
+        #endif
+    }
+}
+
+struct Dashboard: View {
+    let clip: Clip
+    let shot: ShotSummary
+    let profiles: [PlayerProfile]
+    @State private var selected: UUID?
+    @State private var evidence: Metric?
+    @Environment(\.dismiss) private var dismiss
+
+    init(clip: Clip, shot: ShotSummary, reference: ShotSummary?, saved: [PlayerProfile]) {
+        self.clip = clip
+        self.shot = shot
+        let current = reference.map { PlayerProfile(name: "Current reference", shot: $0, id: $0.id) }
+        profiles = ([current].compactMap { $0 } + saved).filter { !$0.samples(for: shot).isEmpty }
+        _selected = State(initialValue: profiles.first?.id)
+    }
+
+    var body: some View {
+        let profile = profiles.first { $0.id == selected }
+        let report = Report(shot: shot, profile: profile)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    Text("Shot report").font(.largeTitle.bold())
+                    Spacer()
+                    Button("Done") { dismiss() }
+                }
+                Text("\(shot.type.rawValue) · \(shot.view.rawValue) view · \(shot.hand.rawValue) hand")
+                    .font(.subheadline)
+                if !profiles.isEmpty {
+                    Picker("Compare with", selection: $selected) {
+                        Text("Measurements only").tag(nil as UUID?)
+                        ForEach(profiles) { p in
+                            Text("\(p.name) · \(p.hand.rawValue) · n=\(p.samples(for: shot).count)").tag(Optional(p.id))
+                        }
+                    }.pickerStyle(.menu)
+                }
+                summary(report, profile)
+                if let metric = evidence, let i = clip.marks[metric.event] {
+                    VStack(alignment: .leading, spacing: 9) {
+                        HStack {
+                            Text(metric.event.rawValue).font(.headline)
+                            Spacer()
+                            Text(String(format: "%.3f s", clip.frames[i].seconds)).monospacedDigit()
+                            Button { evidence = nil } label: { Image(systemName: "xmark.circle") }
+                        }
+                        Still(frame: clip.frames[i], hand: shot.hand, skeleton: true, ball: clip.tracking.path[i])
+                            .frame(maxWidth: .infinity, maxHeight: 290)
+                    }
+                }
+                if !report.focus.isEmpty {
+                    Text("Review first").font(.title2.bold())
+                    ForEach(report.focus) { item in
+                        Button { evidence = item.id } label: {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text(item.id.label).font(.headline)
+                                    Spacer()
+                                    Image(systemName: "viewfinder")
+                                }
+                                Text(item.id.cue(higher: item.delta > 0)).font(.subheadline)
+                            }.padding(15).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Palette.orange.opacity(0.13), in: RoundedRectangle(cornerRadius: 15))
+                        }.buttonStyle(.plain)
+                    }
+                }
+                ForEach(MetricGroup.allCases) { group in
+                    let data = shot.readings.filter { $0.metric.group == group }
+                    if !data.isEmpty {
+                        Text(group.rawValue).font(.title2.bold())
+                        ForEach(data, id: \.metric) { item in
+                            measurement(item, report.rows.first { $0.id == item.metric })
+                            Divider()
+                        }
+                    }
+                }
+                guide(report)
+            }.padding(22)
+        }
+        .background(Palette.paper).foregroundStyle(Palette.ink).tint(Palette.rust)
+        .onChange(of: selected) { _, _ in evidence = nil }
+        #if os(macOS)
+        .frame(width: 530,height: 710)
+        #endif
+    }
+
+    private func summary(_ report: Report, _ profile: PlayerProfile?) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(profile == nil ? "YOUR MEASUREMENTS" : "SHARED MEASUREMENTS")
+                .font(.caption.monospaced().bold()).tracking(1.3).foregroundStyle(Palette.orange)
+            HStack(alignment: .firstTextBaseline) {
+                Text(String(profile == nil ? shot.readings.count : report.rows.count))
+                    .font(.system(size: 54,weight: .bold, design: .rounded))
+                Text("metrics").font(.title3)
+            }
+            if shot.readings.isEmpty {
+                Text("No reliable measurements yet. Review the low point, lift and release markers.")
+            } else if let profile {
+                Text(profile.name).font(.headline)
+                if report.rows.isEmpty { Text("No shared measurements. Check the markers in both clips.") }
+                else if report.focus.isEmpty { Text("No differences exceeded the review thresholds.") }
+                else { Text("Tap a focus item to inspect the frame.") }
+            } else {
+                Text("Add a different reference with the same view and shot type to see differences.")
+            }
+        }.padding(19).frame(maxWidth: .infinity,alignment: .leading)
+            .foregroundStyle(Palette.paper).background(Palette.ink,in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private func measurement(_ item: Reading, _ match: Finding?) -> some View {
+        VStack(alignment: .leading,spacing: 8) {
+            HStack {
+                Text(item.metric.label).font(.headline)
+                Spacer()
+                Text(item.metric.format(item.value)).font(.headline.monospacedDigit())
+            }
+            if let match {
+                HStack {
+                    Text("Ref \(item.metric.format(match.target)) · n=\(match.count)")
+                    Spacer()
+                    Text(item.metric.format(match.delta,signed: true)).fontWeight(.bold)
+                        .foregroundStyle(match.distance > 1 ? Palette.rust : Palette.ink)
+                }.font(.subheadline)
+                GeometryReader { box in
+                    let scale = max(match.tolerance*2,abs(match.delta)*1.15)
+                    let half = box.size.width / 2
+                    let band = half * match.tolerance/scale
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Palette.ink.opacity(0.08)).frame(height: 6)
+                        Capsule().fill(Palette.ink.opacity(0.16)).frame(width: band*2,height: 6).offset(x: half-band)
+                        Rectangle().fill(Palette.ink).frame(width: 2,height: 16).offset(x: half-1)
+                        Circle().fill(Palette.orange).frame(width: 12,height: 12).offset(x: half-6 + half*match.delta/scale)
+                    }
+                }.frame(height: 16).accessibilityHidden(true)
+            }
+            HStack {
+                Text((match?.hasAuto ?? item.automatic) ? "Includes auto markers" : "Manual markers")
+                Spacer()
+                if let match { Text("Band ±" + item.metric.format(match.tolerance)) }
+            }.font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func guide(_ report: Report) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text("Reading the report").font(.headline)
+            if !report.rows.isEmpty {
+                Text("Orange dot = your value. Center line = reference median. The shaded band is a review threshold. Each row scales independently. A difference does not establish a flaw.")
+            }
+            Text("Timing uses the second event minus the first for durations. For “vs.” rows, positive means the named action came later. TL = projected shoulder-to-hip length. Height is measured above the shoulder.")
+            Text("Missing markers and unclear joints are omitted. Compare similar camera angles. Check automatic markers before changing your form.")
+        }.font(.footnote).foregroundStyle(.secondary)
+    }
+}

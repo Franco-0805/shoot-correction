@@ -128,6 +128,9 @@ struct Dashboard: View {
                     }
                 }
                 summary(report, profile)
+                if shot.view != .hands {
+                    SequencePanel(clip: clip, shot: shot, references: profile?.samples(for: shot) ?? [])
+                }
                 if let metric = evidence, let i = clip.marks[metric.event] {
                     VStack(alignment: .leading, spacing: 9) {
                         HStack {
@@ -281,5 +284,74 @@ struct Dashboard: View {
             Text("Timing uses the second event minus the first for durations. For “vs.” rows, positive means the named action came later. TL = projected shoulder-to-hip length. Height is measured above the shoulder.")
             Text("Missing markers and unclear joints are omitted. Compare similar camera angles. Check automatic markers before changing your form.")
         }.font(.footnote).foregroundStyle(.secondary)
+    }
+}
+
+struct SequencePanel: View {
+    let clip: Clip
+    let shot: ShotSummary
+    let references: [ShotSummary]
+    @State private var selected: MotionChannel?
+
+    var body: some View {
+        VStack(alignment: .leading,spacing: 12) {
+            Text("Movement sequence").font(.title2.bold())
+            if let c = shot.coordination, !c.peaks.isEmpty {
+                HStack {
+                    Text("Low point · 0 ms")
+                    Spacer()
+                    Text("Release · \(Int(c.durationMS.rounded())) ms")
+                }.font(.caption.monospacedDigit())
+                ForEach(c.peaks) { p in
+                    Button { selected = selected == p.channel ? nil : p.channel } label: {
+                        VStack(spacing: 6) {
+                            HStack {
+                                Text(p.channel.rawValue).font(.subheadline.bold())
+                                Spacer()
+                                Text("\(Int(p.timeMS.rounded())) ms").monospacedDigit()
+                                Image(systemName: "viewfinder")
+                            }
+                            GeometryReader { box in
+                                let w = max(0,Double(box.size.width)-12)
+                                let x = w*p.timeMS/c.durationMS
+                                let radius = w*p.marginMS/c.durationMS
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(Palette.ink.opacity(0.10)).frame(height: 4)
+                                    Capsule().fill(Palette.orange.opacity(0.35))
+                                        .frame(width: 2*radius,height: 8).offset(x: x+6-radius)
+                                    Circle().fill(Palette.orange).frame(width: 12,height: 12).offset(x: x)
+                                }
+                            }.frame(height: 12)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    if selected == p.channel && clip.frames.indices.contains(p.frame) {
+                        Still(frame: clip.frames[p.frame], hand: shot.hand, skeleton: true,
+                              ball: clip.tracking.path[p.frame]).frame(maxWidth: .infinity,maxHeight: 270)
+                    }
+                }
+                ForEach(PeakPair.allCases) { pair in
+                    if let lag = pair.lag(c) {
+                        Divider()
+                        HStack {
+                            Text(pair.rawValue)
+                            Spacer()
+                            Text(abs(lag.ms) <= lag.margin ? "Order unclear" : signed(Int(lag.ms.rounded())))
+                                .font(.subheadline.bold().monospacedDigit())
+                        }
+                        if let ref = pair.reference(references,duration: c.durationMS) {
+                            Text("Reference at your pace: " + signed(Int(ref.ms.rounded())) + " · n=\(ref.count)")
+                                .font(.caption)
+                        }
+                    }
+                }
+                Text("Tap a dot to inspect the estimated peak speed. Shading shows timing ambiguity. Positive gaps mean the second movement peaked later. Wrist rise is measured relative to the shoulder.")
+                    .font(.footnote)
+            } else {
+                Text("Check the low point and release markers. A clear, continuous motion is needed to separate speed peaks.")
+                    .font(.footnote)
+            }
+            Text(shot.view.isSide ? "2D movement estimates only. Force and energy transfer cannot be measured here." : "Front and back views show vertical motion only. Use a side view for knee, upper arm and elbow motion.")
+                .font(.caption).foregroundStyle(.secondary)
+        }.padding(15).background(Palette.ink.opacity(0.045),in: RoundedRectangle(cornerRadius: 18))
     }
 }

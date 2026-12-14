@@ -120,6 +120,10 @@ struct Review: View {
             if clip.automatic.contains(moment) {
                 Label("Auto estimate · Check the frame", systemImage: "scope")
                     .font(.subheadline.bold()).foregroundStyle(Palette.rust)
+                if moment == .takeoff || moment == .landing {
+                    Text("Estimated from ankle height. Check toe contact manually, especially during heel rise.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 if moment == .release {
                     Text("Estimated from the growing gap between ball and wrist. Fingertip contact can end earlier.")
                         .font(.footnote).foregroundStyle(.secondary)

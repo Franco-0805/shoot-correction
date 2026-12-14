@@ -59,6 +59,8 @@ enum Video {
         }
         try Task.checkCancellation()
         guard result.count >= 3 else { throw ImportFailure.unreadable }
+        result = Shooter.resolve(result)
+        for i in result.indices { result[i].people = [] }
         var clip = Clip(frames: result, id: contentID(result))
         if view != .hands {
             clip.track(hand: hand)
@@ -75,28 +77,33 @@ enum Video {
         let aspect = Double(image.width) / Double(image.height)
         let empty = Pose(points: [:], aspect: aspect)
         var right = empty, left = empty
+        var people = [BodyCandidate]()
         if detect {
             let request = VNDetectHumanBodyPoseRequest()
             let handler = VNImageRequestHandler(cgImage: image, options: [:])
             if (try? handler.perform([request])) != nil,
-               let bodies = request.results, bodies.count == 1,
-               let points = try? bodies[0].recognizedPoints(.all) {
-                func extract(_ keys: [VNHumanBodyPoseObservation.JointName]) -> Pose {
-                    var pose = empty
-                    for (joint,key) in zip(Joint.allCases,keys) {
-                        guard let p = points[key], p.confidence >= 0.45 else { continue }
-                        pose.points[joint] = CGPoint(x: p.x, y: 1-p.y)
+               let bodies = request.results {
+                for body in bodies {
+                    guard let points = try? body.recognizedPoints(.all) else { continue }
+                    func extract(_ keys: [VNHumanBodyPoseObservation.JointName]) -> Pose {
+                        var pose = empty
+                        for (joint,key) in zip(Joint.allCases,keys) {
+                            guard let p = points[key], p.confidence >= 0.45 else { continue }
+                            pose.points[joint] = CGPoint(x: p.x, y: 1-p.y)
+                        }
+                        return pose
                     }
-                    return pose
+                    let r = extract([.rightShoulder,.rightElbow,.rightWrist,.rightHip,.rightKnee,.rightAnkle])
+                    let l = extract([.leftShoulder,.leftElbow,.leftWrist,.leftHip,.leftKnee,.leftAnkle])
+                    people.append(BodyCandidate(left: l, right: r))
                 }
-                right = extract([.rightShoulder,.rightElbow,.rightWrist,.rightHip,.rightKnee,.rightAnkle])
-                left = extract([.leftShoulder,.leftElbow,.leftWrist,.leftHip,.leftKnee,.leftAnkle])
+                if people.count == 1 { right = people[0].right; left = people[0].left }
             }
         }
         let learned = try? network?.detect(image)
         let color = detect ? BallDetector.candidates(in: image) : []
         let candidates = SportsBall.fuse(color: color, learned: learned ?? [], aspect: aspect)
         return Sample(seconds: seconds, jpeg: bytes as Data, right: right, left: left,
-                      candidates: candidates, ranModel: learned != nil)
+                      candidates: candidates, ranModel: learned != nil, people: people)
     }
 }

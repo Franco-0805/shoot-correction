@@ -62,7 +62,15 @@ struct PhaseDetector {
         let limit = marks[.release] ?? frames.count
         func y(_ i: Int) -> Double? { pose(i).points[.hip].map { Double($0.y) } }
         let range = window(lift,0.42,0.30).filter { $0 < limit && y($0) != nil }
-        guard let low = range.max(by: { y($0)! < y($1)! }), let depth = y(low),
+        // A previous catch can be lower than the dip. Restrict candidates
+        // to local reversals with visible recovery towards release.
+        let turns = range.filter { i in
+            guard i > 0, i+1 < limit, let h = y(i), let a = y(i-1), let b = y(i+1) else { return false }
+            return h >= a && h >= b && window(i,0,0.40).contains { j in
+                j < limit && h-(y(j) ?? h) >= 0.085*scale
+            }
+        }
+        guard let low = turns.max(by: { y($0)! < y($1)! }), let depth = y(low),
               low > 1, low+2 < limit,
               let a = y(low-1), let b = y(low+1), near(low,low-1), near(low,low+1),
               depth-max(a,b) < 0.13*scale else { return }
@@ -70,7 +78,11 @@ struct PhaseDetector {
         let after = window(low,0,0.40).filter { $0 > low && $0 < limit }
         guard let start = before.last(where: { i in
             guard let h = y(i) else { return false }
-            return depth-h >= 0.095*scale
+            let sustained = (i..<low).filter { j in
+                guard let cur = y(j), let next = y(j+1) else { return false }
+                return next > cur
+            }.count >= 3
+            return depth-h >= (sustained ? 0.06 : 0.095)*scale
         }), let end = after.first(where: { i in
             guard let h = y(i) else { return false }
             return depth-h >= 0.085*scale
@@ -122,7 +134,8 @@ struct PhaseDetector {
     }
 
     private func jump(release: Int, scale: Double, into marks: inout [Moment:Int]) {
-        guard let low = marks[.dip], let drive = marks[.drive] else { return }
+        guard let low = marks[.dip] ?? marks[.lift] else { return }
+        let drive = marks[.drive] ?? low
         // Both ankles must clear their respective baselines. Ankle heights
         // are proxies for foot contact, not a measurement of the floor plane.
         func feet(_ i: Int) -> (Double,Double)? {

@@ -96,10 +96,12 @@ struct ShotSummary: Codable, Identifiable {
     let view: Viewpoint
     let type: ShotType
     let readings: [Reading]
+    let coordination: Coordination?
     func reading(_ metric: Metric) -> Reading? { readings.first { $0.metric == metric } }
 
     init(_ clip: Clip, hand: Hand, view: Viewpoint, type: ShotType) {
         self.id = clip.id
+        coordination = Coordination(clip, hand: hand, view: view)
         self.hand = hand
         self.view = view
         self.type = type

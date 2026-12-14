@@ -127,6 +127,9 @@ struct Studio: View {
                         }.foregroundStyle(Palette.rust)
                     } else {
                         Intro(reference: reference)
+                        #if os(macOS)
+                        if clips.isEmpty && !reference { examples }
+                        #endif
                         if view != .hands {
                             Text("Keep one player in frame, from a steady hold through landing. An orange ball helps when model detection is uncertain.")
                                 .font(.footnote).foregroundStyle(.secondary)
@@ -189,6 +192,33 @@ struct Studio: View {
         }
     }
 
+    #if os(macOS)
+    @ViewBuilder private var examples: some View {
+        if let free = Bundle.main.url(forResource: "court", withExtension: "mp4", subdirectory: "Examples"),
+           let jump = Bundle.main.url(forResource: "jump", withExtension: "mp4", subdirectory: "Examples") {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Try real footage").font(.headline)
+                HStack {
+                    Button("Free throw") { runExample(free, type: .freeThrow) }
+                    Button("Jump shot") { runExample(jump, type: .catchShoot) }
+                }.buttonStyle(.bordered)
+                Text("Front view · Right hand · Analyzed on this Mac")
+                    .font(.caption)
+                Text("[TonyTheTiger](https://commons.wikimedia.org/wiki/File:20240301_Jackson_McAndrew_free_throw_video_01.webm) · [Erčulj & Štrumbelj, S1](https://doi.org/10.1371/journal.pone.0128885.s001) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Muted, reframed and converted to 30 fps.")
+                    .font(.caption)
+            }.padding(13).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Palette.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+        }
+    }
+
+    private func runExample(_ url: URL, type: ShotType) {
+        self.type = type
+        view = .front
+        hand = .right
+        start(url: url, target: Slot(type: type, view: .front, reference: false))
+    }
+    #endif
+
     private var header: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack {
@@ -225,9 +255,9 @@ struct Studio: View {
         }
     }
 
-    @MainActor private func start(url: URL? = nil, item: PhotosPickerItem? = nil) {
+    @MainActor private func start(url: URL? = nil, item: PhotosPickerItem? = nil, target: Slot? = nil) {
         guard progress == nil else { return }
-        let destination = slot
+        let destination = target ?? slot
         progress = 0
         work = Task {
             defer { progress = nil; work = nil }

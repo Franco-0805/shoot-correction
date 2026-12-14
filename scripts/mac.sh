@@ -14,7 +14,7 @@ if grep -qs 'module SwiftBridging' "$inc/module.modulemap" && grep -qs 'module S
   args+=(-vfsoverlay "$PWD/.build/overlay.json")
 fi
 if [[ "${1:-}" == test ]]; then
-  swiftc "${args[@]}" ARC/Motion.swift ARC/Tracking.swift ARC/Video.swift ARC/SportsBall.swift ARC/Phases.swift ARC/Evaluation.swift ARC/Library.swift Tests/*.swift -o .build/checks
+  swiftc "${args[@]}" ARC/Motion.swift ARC/Tracking.swift ARC/Video.swift ARC/SportsBall.swift ARC/Phases.swift ARC/Shooter.swift ARC/Coordination.swift ARC/Evaluation.swift ARC/Library.swift Tests/*.swift -o .build/checks
   if [[ "${2:-}" != --build-only ]]; then .build/checks "${@:2}"; fi
   exit
 fi
@@ -37,10 +37,14 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>ARC</string>
 <key>CFBundleIdentifier</key><string>local.arc.shotstudio.preview</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.5</string>
-<key>CFBundleVersion</key><string>5</string>
+<key>CFBundleShortVersionString</key><string>0.6</string>
+<key>CFBundleVersion</key><string>6</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 </dict></plist>
 PLIST
+if [[ "${ARC_TEST_CLIPS:-0}" == 1 ]]; then
+  mkdir -p "$app/Contents/Resources/Examples"
+  cp .build/validation/{court,jump}.mp4 "$app/Contents/Resources/Examples/"
+fi
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"

@@ -1,4 +1,4 @@
-# Shoot Correction · ARC 0.5
+# Shoot Correction · ARC 0.6
 
 An on-device SwiftUI shot review tool for iPhone with a macOS preview. Import a single shot and a reference, inspect a ball trajectory, and compare synchronized frames across 12 editable landmarks.
 
@@ -28,6 +28,8 @@ From the project root, fetch the model once before building either target.
 
 The detector combines general-purpose COCO sports-ball boxes with orange, round image regions. Motion continuity, projected size and proximity to the shooting wrist help select one trajectory. Different types of balls, other people, similar objects, occlusion and camera movement can confuse it. Vision estimates 2D joint positions. Projected angles are displayed only for side views.
 
+When multiple people appear, ARC looks for repeated ball proximity to either wrist, then tracks the selected shoulders and hips forward and backward. Ambiguous matches can leave gaps. Crossings, passes and multiple balls can still cause a switch. Review the selected frames before drawing conclusions.
+
 | Landmark | Evidence used |
 | --- | --- |
 | Preparation | Stable ball near the wrist and steady hips before the motion |
@@ -55,6 +57,12 @@ Lift can precede the hip low point. Release can precede or follow the apex. A gr
 
 The report supports six timing intervals (dip duration, lift relative to hip low point, lift to release, set to release, arm extension relative to leg drive, release relative to jump apex), four side-view angles (knee and hip at low point, elbow at set and release), and two ball heights at set and release. Ball height is 100 times vertical distance above the shooting shoulder divided by projected shoulder-to-hip length, correcting horizontal coordinates for frame aspect ratio. This compensates for uniform zoom, not perspective or individual limb proportions.
 
+### Movement sequence
+
+The report estimates when each visible motion reaches peak speed between the hip low point and release. Tap a peak to inspect the frame. Front and back views support hip rise and wrist rise relative to the shoulder. Side views also support knee opening, upper arm raise and elbow opening. These are projected 2D motions. They cannot establish force transfer or wrist flexion.
+
+The analysis requires at least seven frames spanning 180–1800 ms, no gap above 100 ms and at least 80% coverage for each reported motion. Flat, split or poorly resolved peaks can be omitted. A signed gap is the second peak time minus the first. The reference median uses pairs from the same attempt scaled to your low-point-to-release duration. Older profiles without peak data still load.
+
 ### How review priorities work
 
 - Each target is the median of the usable reference values. The half-band is the largest of twice their median absolute deviation, a floor (8° for angles, 12 torso percentage points for heights, 50 ms for timing), and the sum of local and median reference sensitivities.
@@ -74,7 +82,16 @@ For an optional recognition and grayscale motion check, save the original [Wikim
 ARC_TEST_IMAGE=/path/to/Basketball.png ./scripts/mac.sh test
 ```
 
-The positive fixture and synthetic tracks test detection and timing separately. Accuracy on real shooting footage has not yet been measured.
+### Real footage regression
+
+With the model installed, run the following on macOS with FFmpeg (libx264) on PATH or set `FFMPEG` to its executable. The first run downloads two checksum-verified public clips. See the [field report and credits](Tests/FieldReport.md) for labels, error limits and known issues. Both attempts were used for development. Independent validation is still needed.
+
+```sh
+./scripts/field-test.sh
+ARC_TEST_CLIPS=1 ./scripts/mac.sh
+```
+
+The first command tests the free throw, jump shot and a crop of the same free throw. Use `--prepare-only` to prepare the clips without scoring. The second copies both main samples into the local Mac preview. Open **My shot → Try real footage** in an empty session. The samples remain in that preview bundle across rebuilds. They are excluded from Git and the iOS target.
 
 ### Evaluating independently labeled clips
 

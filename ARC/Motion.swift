@@ -84,10 +84,11 @@ struct Pose: Sendable {
 struct Sample: Sendable {
     let seconds: Double
     let jpeg: Data
-    let right: Pose
-    let left: Pose
+    var right: Pose
+    var left: Pose
     var candidates: [Ball] = []
     var ranModel = false
+    var people: [BodyCandidate] = []
     func pose(_ hand: Hand) -> Pose { hand == .right ? right : left }
 }
 

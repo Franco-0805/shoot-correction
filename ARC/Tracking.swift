@@ -126,7 +126,8 @@ struct Tracking: Sendable {
                 for j in (0..<end).reversed() {
                     let prev = nodes[j]
                     let dt = frame.seconds-frames[prev.i].seconds
-                    if dt > 0.115 { break }
+                    if dt > 0.145 { break }
+                    if dt > 0.115 && !held { continue }
                     let size = (r + prev.ball.radius)/2
                     let drift = abs(r-prev.ball.radius)/size
                     let step = prev.ball.distance(to: ball.center, aspect: aspect)/size
@@ -151,8 +152,11 @@ struct Tracking: Sendable {
                     }
                 }
                 let range = (node.bottom-node.top)/r
-                if range > 1.2, i-node.first >= 3, node.score > best {
-                    best = node.score
+                // A long-lived small background blob must not outrank a
+                // short, large upward excursion near the hands.
+                let rank = node.score * min(1,range/7)
+                if range > 1.2, i-node.first >= 3, rank > best {
+                    best = rank
                     winner = nodes.count
                 }
                 nodes.append(node)
@@ -188,7 +192,12 @@ struct Tracking: Sendable {
         // The first separated frame must be followed by increasing separation.
         // A missing wrist is unknown, never evidence that the ball was released.
         for j in 2..<(points.count-1) {
-            let a = points[j-1], b = points[j], c = points[j+1]
+            let a = points[j-1], b = points[j]
+            // A missing confirmation frame can be skipped, never used as a
+            // release. Both the estimate and its confirmation require a wrist.
+            let k = points[j+1].wristGap == nil ? j+2 : j+1
+            guard k < points.count else { continue }
+            let c = points[k]
             guard let gap = b.wristGap, let next = c.wristGap,
                   a.held, b.aboveShoulder, gap > 2.5, next > gap+0.25,
                   b.time-a.time <= 0.085, c.time-b.time <= 0.085,
@@ -201,7 +210,7 @@ struct Tracking: Sendable {
             guard let prevGap = a.wristGap,
                   gap*b.ball.radius - prevGap*a.ball.radius > 0.16*scale,
                   next*c.ball.radius - gap*b.ball.radius > 0.15*scale else { continue }
-            let returns = points.dropFirst(j+2).prefix { $0.time-b.time <= 0.135 }
+            let returns = points.dropFirst(k+1).prefix { $0.time-b.time <= 0.135 }
             if returns.contains(where: { $0.held }) { continue }
             release = j
             break
@@ -217,6 +226,9 @@ struct Tracking: Sendable {
         var bottom = peak
         for j in (0..<peak).reversed() {
             let p = points[j]
+            // Do not let a dribble rebound or pass before the gather become
+            // the start of a shot. Retain short occlusions during the lift.
+            if !p.held && !points[j+1].held { break }
             if high.time-p.time > 1.35 || points[bottom].y-p.y > 0.7*p.ball.radius { break }
             if p.y > points[bottom].y { bottom = j }
         }
@@ -226,7 +238,7 @@ struct Tracking: Sendable {
         for j in max(1,bottom)..<peak {
             let p = points[j], prior = points[j-1]
             let window = points[j...peak].prefix { $0.time-p.time <= 0.18 }
-            guard window.count >= 3, let last = window.last, prior.time < p.time,
+            guard window.count >= 3, let last = window.last, prior.time < p.time, p.time-prior.time <= 0.085, prior.held,
                   prior.y >= p.y+low.ball.radius*0.07,
                   prior.y-last.y > low.ball.radius*0.85,
                   window.prefix(3).contains(where: { $0.held }),

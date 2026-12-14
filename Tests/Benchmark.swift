@@ -64,6 +64,25 @@ enum Benchmark {
             guard c.timesMS.values.allSatisfy({ $0 <= clip.frames.last!.seconds*1000+100 }) else {
                 throw Invalid(reason: "Event beyond clip duration in case \(offset+1).")
             }
+            if ProcessInfo.processInfo.environment["ARC_TRACE"] == "1" {
+                print("Case",offset+1,"markers",clip.marks)
+                let summary = ShotSummary(clip, hand: c.hand, view: c.view, type: .practice)
+                print("Measurements",summary.readings.map { ($0.metric.rawValue, Int($0.value.rounded())) })
+                print("Sequence", summary.coordination?.peaks.map { ($0.channel.rawValue, $0.frame) } ?? [])
+                for (i,f) in clip.frames.enumerated() {
+                    let pose = f.pose(c.hand)
+                    let b = clip.tracking.path[i]
+                    func coord(_ p: CGPoint?) -> String {
+                        guard let p else { return "-" }
+                        return "\(Int(p.x*1000)):\(Int(p.y*1000))"
+                    }
+                    print(i,Int((f.seconds*1000).rounded()),"joints",pose.points.count,
+                          "feet",coord(f.left.points[.ankle]),coord(f.right.points[.ankle]),"hip",coord(pose.points[.hip]),"wrist",coord(pose.points[.wrist]),
+                          "ball",coord(b?.center),"candidates", f.candidates.prefix(4).map {
+                              coord($0.center)+"/"+String(Int($0.radius*1000))
+                          })
+                }
+            }
             processed += clip.frames.count
             modelFrames += clip.frames.filter { $0.ranModel }.count
             for event in Moment.allCases where present.contains(event.rawValue) || absent.contains(event.rawValue) {

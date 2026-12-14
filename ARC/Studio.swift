@@ -1,0 +1,232 @@
+import SwiftUI
+import PhotosUI
+import UniformTypeIdentifiers
+
+@main
+struct ARCApp: App {
+    var body: some Scene {
+        WindowGroup {
+            Studio().preferredColorScheme(.light)
+                #if os(macOS)
+                .frame(minWidth: 410, minHeight: 650)
+                #endif
+        }
+    }
+}
+
+enum Palette {
+    static let paper = Color(red: 0.98, green: 0.97, blue: 0.93)
+    static let ink = Color(red: 0.12, green: 0.115, blue: 0.1)
+    static let orange = Color(red: 1, green: 0.39, blue: 0.13)
+    static let rust = Color(red: 0.68, green: 0.21, blue: 0.04)
+}
+
+struct Movie: Transferable, Sendable {
+    let url: URL
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .movie) { file in
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString)
+                .appendingPathExtension(file.file.pathExtension)
+            try FileManager.default.copyItem(at: file.file, to: url)
+            return Movie(url: url)
+        }
+    }
+}
+
+struct Slot: Hashable {
+    let view: Viewpoint
+    let reference: Bool
+}
+
+struct Studio: View {
+    @State private var view = Viewpoint.right
+    @State private var reference = false
+    @State private var clips: [Slot:Clip] = [:]
+    @State private var photo: PhotosPickerItem?
+    @State private var showFiles = false
+    @State private var showPhotos = false
+    @State private var progress: Double?
+    @State private var work: Task<Void,Never>?
+    @State private var error: String?
+    @State private var reset = false
+    @State private var hand = Hand.right
+    @State private var modelHand = Hand.right
+    @State private var moment = Moment.lift
+    @State private var compare = false
+    private var slot: Slot { Slot(view: view, reference: reference) }
+    private var mine: Clip? { clips[Slot(view: view, reference: false)] }
+    private var model: Clip? { clips[Slot(view: view, reference: true)] }
+
+    var body: some View {
+        ZStack {
+            Palette.paper.ignoresSafeArea()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 17) {
+                    header
+                    Picker("Camera position", selection: $view) {
+                        ForEach(Viewpoint.allCases) { angle in Text(angle.rawValue).tag(angle) }
+                    }.pickerStyle(.segmented)
+                    Text(view.hint).font(.subheadline).foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        source("My shot", isReference: false, loaded: mine != nil)
+                        source("Reference", isReference: true, loaded: model != nil)
+                    }
+                    if view != .hands {
+                        HStack {
+                            Text("Shooting hand").font(.subheadline.weight(.medium))
+                            Spacer()
+                            Picker("Shooting hand", selection: reference ? $modelHand : $hand) {
+                                ForEach(Hand.allCases) { Text($0.rawValue).tag($0) }
+                            }.labelsHidden().pickerStyle(.segmented).frame(maxWidth: 160)
+                        }
+                    }
+                    let key = slot
+                    if let clip = clips[key] {
+                        Review(clip: Binding(get: { clips[key] ?? clip }, set: { if clips[key] != nil { clips[key] = $0 } }),
+                               hand: reference ? modelHand : hand, angle: view, moment: $moment)
+                            .id(slot)
+                        if mine != nil, model != nil {
+                            Button { compare = true } label: {
+                                ActionLabel(title: "Compare shots", icon: "rectangle.split.2x1")
+                            }
+                        } else {
+                            Button { reference.toggle() } label: {
+                                ActionLabel(title: reference ? "Add my shot" : "Add reference", icon: "plus")
+                            }
+                        }
+                        Button(role: .destructive) { clips[slot] = nil } label: {
+                            Label("Remove this clip", systemImage: "trash").font(.footnote)
+                        }.foregroundStyle(Palette.rust)
+                    } else {
+                        Intro(reference: reference)
+                        Button { showPhotos = true } label: {
+                            ActionLabel(title: "Choose from Photos", icon: "photo.on.rectangle")
+                        }
+                        Button { showFiles = true } label: {
+                            Label("Import from Files", systemImage: "folder")
+                                .frame(maxWidth: .infinity).padding(.vertical, 6)
+                        }
+                    }
+                    Divider()
+                    Text("On-device processing · One shot per clip · 0.5–8 s\nSession only. Clips and marks clear when you quit.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }.padding(22).frame(maxWidth: 580).frame(maxWidth: .infinity)
+            }.disabled(progress != nil)
+            if let progress {
+                Color.black.opacity(0.35).ignoresSafeArea()
+                VStack(spacing: 18) {
+                    Text(progress == 0 ? "Opening clip…" : "Reading motion…").font(.headline)
+                    ProgressView(value: progress).progressViewStyle(.linear)
+                    Button("Cancel") { work?.cancel() }
+                }.padding(30).frame(maxWidth: 310).background(Palette.paper, in: RoundedRectangle(cornerRadius: 22))
+            }
+        }
+        .buttonStyle(.plain).foregroundStyle(Palette.ink).tint(Palette.rust)
+        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.movie]) { result in
+            do { start(url: try result.get()) } catch { self.error = error.localizedDescription }
+        }
+        .photosPicker(isPresented: $showPhotos, selection: $photo, matching: .videos)
+        .onChange(of: photo) { _, item in
+            if let item { start(item: item); photo = nil }
+        }
+        .alert("Couldn’t load clip", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("OK") { error = nil }
+        } message: { Text(error ?? "") }
+        .confirmationDialog("Clear every view and reference?", isPresented: $reset, titleVisibility: .visible) {
+            Button("Clear session", role: .destructive) { clips.removeAll(); reference = false }
+        }
+        .sheet(isPresented: $compare) {
+            if let mine, let model {
+                Comparison(mine: mine, model: model, hand: hand, modelHand: modelHand, angle: view, moment: moment)
+            }
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                HStack(spacing: 0) {
+                    Text("ARC").italic().tracking(-2)
+                    Text(".").foregroundStyle(Palette.orange)
+                }.font(.system(size: 31, weight: .black))
+                Spacer()
+                if !clips.isEmpty {
+                    Button("Clear all") { reset = true }.font(.footnote)
+                }
+            }
+            Text("Shot studio").font(.system(size: 39, weight: .bold)).tracking(-1.6)
+        }
+    }
+
+    private func source(_ name: String, isReference: Bool, loaded: Bool) -> some View {
+        let selected = reference == isReference
+        return Button { reference = isReference } label: {
+            HStack {
+                Text(name).font(.subheadline.bold())
+                Image(systemName: loaded ? "checkmark.circle.fill" : "plus.circle")
+                    .foregroundStyle(selected ? Palette.orange : Palette.rust)
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 14)
+            .foregroundStyle(selected ? Palette.paper : Palette.ink)
+            .background(selected ? Palette.ink : Palette.ink.opacity(0.06), in: Capsule())
+        }
+    }
+
+    @MainActor private func start(url: URL? = nil, item: PhotosPickerItem? = nil) {
+        guard progress == nil else { return }
+        let destination = slot
+        progress = 0
+        work = Task {
+            defer { progress = nil; work = nil }
+            do {
+                let copy = try await item?.loadTransferable(type: Movie.self)
+                defer { if let copy { try? FileManager.default.removeItem(at: copy.url) } }
+                try Task.checkCancellation()
+                guard let src = url ?? copy?.url else { throw ImportFailure.invalid }
+                let scoped = src.startAccessingSecurityScopedResource()
+                defer { if scoped { src.stopAccessingSecurityScopedResource() } }
+                let clip = try await Video.analyze(src, view: destination.view) { fraction in
+                    await MainActor.run { progress = fraction }
+                }
+                try Task.checkCancellation()
+                clips[destination] = clip
+            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        }
+    }
+}
+
+struct ActionLabel: View {
+    let title: String
+    let icon: String
+    var body: some View {
+        HStack {
+            Text(title).font(.headline)
+            Spacer()
+            Image(systemName: icon)
+        }.padding(18).foregroundStyle(Palette.ink).background(Palette.orange, in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+struct Intro: View {
+    let reference: Bool
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(reference ? "REFERENCE  /  02" : "YOUR CLIP  /  01")
+                .font(.caption.monospaced().bold()).tracking(1.2).foregroundStyle(Palette.orange)
+            Text(reference ? "Find your rhythm." : "One shot at a time.")
+                .font(.title2.bold()).tracking(-0.5)
+            Canvas { context, size in
+                let w = size.width, h = size.height
+                var arc = Path()
+                arc.move(to: CGPoint(x: 0, y: h))
+                arc.addQuadCurve(to: CGPoint(x: w*0.87, y: h*0.7), control: CGPoint(x: w*0.48, y: -h*0.49))
+                context.stroke(arc, with: .color(Palette.orange), style: StrokeStyle(lineWidth: 2, dash: [6,5]))
+                var rim = Path()
+                rim.addRect(CGRect(x: w*0.75, y: h*0.7, width: w*0.23, height: 4))
+                context.fill(rim, with: .color(Palette.orange))
+                context.draw(Image(systemName: "basketball.fill"), in: CGRect(x: w*0.47-23, y: h*0.18-15, width: 46, height: 46))
+            }.frame(height: 108).foregroundStyle(Palette.orange)
+        }.padding(20).foregroundStyle(Palette.paper).background(Palette.ink, in: RoundedRectangle(cornerRadius: 22))
+    }
+}

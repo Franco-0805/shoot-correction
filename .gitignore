@@ -1,0 +1,16 @@
+.build/
+*.app/
+*.xcuserstate
+xcuserdata/
+DerivedData/
+.DS_Store
+
+# Local recordings, signing material and private settings
+*.[mM][oO][vV]
+*.[mM][pP]4
+*.[mM]4[vV]
+*.p12
+*.p8
+*.mobileprovision
+.env
+.env.*

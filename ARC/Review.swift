@@ -160,10 +160,13 @@ struct Review: View {
                 Label(assisted ? "Assisted estimate · Verify the frame" : "Auto estimate · Check the frame", systemImage: "scope")
                     .font(.subheadline.bold()).foregroundStyle(Palette.rust)
                 if moment == .takeoff || moment == .landing {
-                    Text("Estimated from ankle height. Check toe contact manually, especially during heel rise.")
+                    Text("Estimated from ankle motion and visible shoe edges when available. Check toe contact manually.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                if assisted && clip.tracking.usedProfile {
+                if assisted && moment == .release && clip.possession != nil {
+                    Text("A closer view recovered a raised wrist after the pose was lost. Either hand may support this estimate. Check the fingertips, then use Mark here to confirm or move the marker.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else if assisted && clip.tracking.usedProfile {
                     Text("Side view. The shooting wrist was unclear. Check the ball and both hands, then use Mark here to confirm or correct the estimate.")
                         .font(.footnote).foregroundStyle(.secondary)
                 } else if assisted {

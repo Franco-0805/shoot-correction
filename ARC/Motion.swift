@@ -104,8 +104,8 @@ struct Clip: Sendable {
     var marks: [Moment: Int] = [:]
     private(set) var tracking = Tracking()
     private(set) var automatic: Set<Moment> = []
-    // Navigation only. These frames never enter marks, measurements or saved profiles.
     var possession: Shooter.Possession?
+    // Navigation only. These frames never enter marks, measurements or saved profiles.
     var wristReviews: [Hand:WristReview] = [:]
     private var dismissed: Set<Moment> = []
     var current: Sample { frames[index] }
@@ -122,6 +122,11 @@ struct Clip: Sendable {
             // This hold was supported by both hands. Do not reuse an
             // unrelated player's wrist when the shooting side changes.
             tracking = Tracking(path: possession.path, suggestions: [.lift:possession.lift], assisted: [.lift])
+            let detector = PhaseDetector(frames: frames, hand: hand, path: possession.path)
+            if let release = detector.recoveredRelease(nearFlight: possession.flight), release > possession.lift {
+                tracking.suggestions[.release] = release
+                tracking.assisted.insert(.release)
+            }
         } else {
             tracking = Tracking.analyze(frames, hand: hand, sideView: sideView)
             if tracking.assisted.contains(.release), let lift = tracking.suggestions[.lift] {

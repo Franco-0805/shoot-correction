@@ -116,19 +116,36 @@ def lost_hits(baseline, current):
     return losses
 
 
+def recovered_timing(prediction, case, spec):
+    """Review navigation alone must never pass the assisted timing check."""
+    times = prediction["timesMS"]
+    for event in ("Ball lift", "Release"):
+        ms = times.get(event)
+        if (not valid_number(ms) or event not in prediction["assisted"]
+                or abs(ms*spec["fps"]/1000-case["frames"][event]) > spec["toleranceFrames"]+1e-6):
+            return False
+    return (times["Release"] > times["Ball lift"] and not set(case["absent"]).intersection(times)
+            and prediction.get("ballReviewFrame") in range(prediction["frames"]))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("predictions", type=Path)
     parser.add_argument("--check", action="store_true", help="Fail on lost localization hits or new false tracks")
     parser.add_argument("--require-ready", action="store_true", help="Fail if release evidence is incomplete")
     args = parser.parse_args()
-    result = audit(frozen(VALIDATION/"manifest.json", VALIDATION_SHA), frozen(FOLDER/"points.json", POINTS_SHA),
-                   json.loads(args.predictions.read_text()))
+    spec = frozen(VALIDATION/"manifest.json", VALIDATION_SHA)
+    predictions = json.loads(args.predictions.read_text())
+    result = audit(spec, frozen(FOLDER/"points.json", POINTS_SHA), predictions)
     print(json.dumps(result, indent=2, sort_keys=True))
     reasons = blockers(result["metrics"])
     print("Release blocked — " + ", ".join(reasons))
     if args.check:
-        baseline = json.loads((FOLDER/"results.json").read_text())["0.9.2"]["locations"]
+        case = next(c for c in spec["cases"] if c["id"] == "two-balls")
+        shot = next(p for p in predictions if p["file"] == "two-balls.mp4")
+        if not recovered_timing(shot, case, spec):
+            raise SystemExit("Missing or inaccurate assisted timing for two-balls")
+        baseline = json.loads((FOLDER/"results.json").read_text())["0.9.3"]["locations"]
         losses = lost_hits(baseline, result["locations"])
         if losses:
             raise SystemExit(f"Localization regressions {losses}")

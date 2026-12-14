@@ -171,6 +171,23 @@ enum Shooter {
         let flight: Int
     }
 
+    /// Require a single torso near the person who held the ball. A hand
+    /// alone or two overlapping plausible bodies cannot establish identity.
+    static func match(_ candidates: [BodyCandidate], to anchor: BodyCandidate) -> BodyCandidate? {
+        guard let unit = anchor.size, let hip = anchor.midpoint(.hip), let shoulder = anchor.midpoint(.shoulder)
+            else { return nil }
+        let aspect = anchor.right.aspect
+        func distance(_ a: CGPoint, _ b: CGPoint) -> Double {
+            hypot((a.x-b.x)*aspect,a.y-b.y)/unit
+        }
+        let close = candidates.filter { body in
+            guard let size = body.size, (0.72...1.42).contains(size/unit),
+                  let s = body.midpoint(.shoulder), let h = body.midpoint(.hip) else { return false }
+            return distance(s,shoulder) < 0.55 && distance(h,hip) < 0.48 && h.y-s.y > 0.65*unit
+        }
+        return close.count == 1 ? close.first : nil
+    }
+
     static func recover(_ input: [Sample]) -> (frames: [Sample], run: Possession)? {
         guard input.contains(where: { $0.people.count > 1 }) else { return nil }
         let matches = tracks(in: input).compactMap { track -> (Track, Possession)? in

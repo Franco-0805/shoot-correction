@@ -1,6 +1,7 @@
 import json
 import unittest
-from scripts.quality import FOLDER, POINTS_SHA, TARGETS, audit, blockers, frozen, localize, lost_hits
+from scripts.holdout import VALIDATION, VALIDATION_SHA
+from scripts.quality import FOLDER, POINTS_SHA, TARGETS, audit, blockers, frozen, localize, lost_hits, recovered_timing
 
 
 class QualityTests(unittest.TestCase):
@@ -52,7 +53,7 @@ class QualityTests(unittest.TestCase):
         current["clip"]["ball"] = "++F"
         self.assertEqual(lost_hits(baseline, current), [("clip", "ball")])
         history = json.loads((FOLDER/"results.json").read_text())
-        for old, new in [("0.9", "0.9.1"), ("0.9.1", "0.9.2")]:
+        for old, new in [("0.9", "0.9.1"), ("0.9.1", "0.9.2"), ("0.9.2", "0.9.3")]:
             self.assertEqual(lost_hits(history[old]["locations"], history[new]["locations"]), [])
 
     def test_flight_review_is_not_a_release(self):
@@ -62,6 +63,20 @@ class QualityTests(unittest.TestCase):
         self.assertNotIn("Release", shot["timesMS"])
         self.assertEqual(shot["assisted"], ["Ball lift"])
         self.assertNotIn("wristFrames", shot)
+
+    def test_recovered_wrist_timing_and_shortcuts(self):
+        spec = frozen(VALIDATION/"manifest.json", VALIDATION_SHA)
+        case = next(c for c in spec["cases"] if c["id"] == "two-balls")
+        saved = json.loads((FOLDER/"replay-0.9.3.json").read_text())
+        shot = next(p for p in saved if p["file"] == "two-balls.mp4")
+        self.assertTrue(recovered_timing(shot, case, spec))
+        self.assertNotEqual(shot["ballReviewFrame"], round(shot["timesMS"]["Release"]*spec["fps"]/1000))
+        self.assertFalse(recovered_timing(dict(shot, assisted=["Ball lift"]), case, spec))
+        for ms in (None, float("nan"), 2000):
+            modified = dict(shot, timesMS={**shot["timesMS"], "Release": ms})
+            self.assertFalse(recovered_timing(modified, case, spec))
+        shot["timesMS"]["Landing"] = 1300
+        self.assertFalse(recovered_timing(shot, case, spec))
 
     def test_development_cannot_qualify(self):
         metrics = {k: [v, 100] for k, v in TARGETS.items()}

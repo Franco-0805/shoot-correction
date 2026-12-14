@@ -1,4 +1,4 @@
-# Shoot Correction · ARC 0.9.2
+# Shoot Correction · ARC 0.9.3
 
 An on-device SwiftUI shot review tool for iPhone with a macOS preview. Import a single shot and a reference, inspect a ball trajectory, and compare synchronized frames across 12 editable landmarks.
 
@@ -34,7 +34,9 @@ For a ball leaving near the upper edge, the supplemental pass can trace a short 
 
 When multiple people appear, ARC tracks shoulders and hips across frames even if the ball disappears. It ranks tracks by visibility, possession and overhead motion. Ambiguous matches can leave gaps. Crossings, passes and multiple balls can still cause a switch. Review the selected frames before drawing conclusions.
 
-If the first review has no lift or release and several people appear, ARC can follow a ball from a repeated two-hand hold through a short loss of the player’s pose. It searches near the expected path for matching image patches and leaves missing joints blank. **Inspect rising ball** jumps to the fast climb for manual review. Check the frame where the ball leaves the fingertips and use **Mark here** to record a release. The shortcut never sets the release or supplies timing to the report.
+If both lift and release are missing with multiple players in view, ARC looks for repeated two-hand possession. A second Vision pass isolates the original torso in a padded crop and rejects ambiguous matches. Either raised wrist may support an assisted release, but the same wrist must show proximity and growing separation. Missing observations remain gaps. Check the fingertips and use **Mark here** to confirm or correct the estimate. If separation remains unclear, **Inspect rising ball** jumps to the climb for manual review. The shortcut never sets a release.
+
+When a release is visible but a landing is missing, ARC can retry an ankle detection near the current torso. During a gather without a clear hip dip, consistent shoe edges can delay an ankle-based takeoff estimate until both shoes rise. A sustained descent past the initial ground height can delay the landing estimate. Shadows, low contrast, camera motion and foreshortening still require manual review.
 
 | Landmark | Evidence used |
 | --- | --- |
@@ -45,11 +47,11 @@ If the first review has no lift or release and several people appear, ARC can fo
 | Leg drive | Renewed hip rise after the low point |
 | Set point | High held ball with a bent arm just before extension |
 | Arm extension | Increasing projected elbow angle |
-| Takeoff | Both ankles rise above their pre-jump baselines |
+| Takeoff | Both ankles rise above their pre-jump baselines, with a shoe-edge check when available |
 | Release | Growing ball-to-wrist separation above the shoulder. A fallback uses the end of the upward reach with recent possession and two rising ball observations |
 | Follow-through | Elevated wrist and extended elbow across consecutive frames |
 | Jump apex | Highest observed airborne hip position with evidence of descent |
-| Landing | Ankle returns to its baseline after flight |
+| Landing | Ankle returns toward its baseline, accounting for continued descent on a running shot |
 
 Lift can precede the hip low point. Release can precede or follow the apex. A grounded shot has no flight events. Estimates need visible evidence and can be absent even for valid shots. They do not measure fingertip contact, foot contact or force. Sampling is capped at 30 frames/s (about 33 ms between samples at best). Small timing differences may reflect sampling or pose errors.
 
@@ -109,7 +111,7 @@ Run `python3 scripts/solo-test.py --check` for four solo attempts, each tested w
 
 Run `python3 scripts/holdout.py --dataset 0.9 --check` for nine more clips from six distinct source files. In the [0.9 evaluation](Tests/Validation/README.md), both 0.8 and 0.9 detected only one of five labeled releases. None of the five labeled lifts were within two frames. A passing regression check preserves prior results alongside these known misses.
 
-Versions 0.9.1 and 0.9.2 reuse those nine clips for development. The [timing and localization audit](Tests/Quality/README.md) includes misses, off-target ball tracks, and a shoulder-position check. To run both event and position regression checks on macOS, use
+Versions 0.9.1 through 0.9.3 reuse those nine clips for development. The [timing and localization audit](Tests/Quality/README.md) includes misses, off-target ball tracks, and a shoulder-position check. To run both event and position regression checks on macOS, use
 
 ```sh
 ARC_TRACK_POINTS=1 python3 -B scripts/holdout.py --dataset 0.9 --check
@@ -117,7 +119,7 @@ python3 -B scripts/quality.py .build/v09/predictions.json --check
 python3 -B scripts/possession-test.py --check
 ```
 
-The last command shifts and mirrors the same two-ball clip. The [0.9.2 report](Tests/Quality/Possession.md) separates these variants from the original recordings. The development set cannot qualify a 1.0 release. The separate `--require-ready` check reports missing evidence and exits nonzero.
+The last command shifts and mirrors the same two-ball clip. The [0.9.3 report](Tests/Quality/Recovery.md) separates these variants from the original recordings. The development set cannot qualify a 1.0 release. The separate `--require-ready` check reports missing evidence and exits nonzero.
 
 ### Evaluating independently labeled clips
 

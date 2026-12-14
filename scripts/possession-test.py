@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 
-from quality import FOLDER, POINTS_SHA, VALIDATION, VALIDATION_SHA, frozen, localize
+from quality import FOLDER, POINTS_SHA, VALIDATION, VALIDATION_SHA, frozen, localize, recovered_timing
 
 ROOT = VALIDATION.parent.parent
 WORK = ROOT / ".build" / "possession"
@@ -38,6 +38,8 @@ def prepare():
 
 
 def evaluate(predictions, check=False):
+    spec = frozen(VALIDATION / "manifest.json", VALIDATION_SHA)
+    case = next(c for c in spec["cases"] if c["id"] == "two-balls")
     grid = frozen(FOLDER/"points.json", POINTS_SHA)["two-balls"]
     if sorted(p["file"] for p in predictions) != sorted(name+".mp4" for name in CASES):
         raise ValueError("Missing or duplicate variant")
@@ -55,10 +57,12 @@ def evaluate(predictions, check=False):
                     point[0] = width-point[0]
         marks = localize(labels, p)
         if check:
-            lift = p["timesMS"].get("Ball lift")
-            if (marks["ball"] != "+"*len(labels["ball"]) or "x" in marks["shoulder"]
-                    or lift is None or abs(lift-400) > 2000/30+1e-6
-                    or "Release" in p["timesMS"] or p.get("ballReviewFrame") not in range(31,36)):
+            # Protect the original hits, including the individual shoulder
+            # samples. Missing shoulders cannot be replaced by a bystander.
+            prior = {"left": "++++++++++++", "right": "++++++-+++++", "mirror": "+++-++++-+-+"}
+            lost = any(a == "+" and b != "+" for a, b in zip(prior[name], marks["shoulder"]))
+            if (marks["ball"] != "+"*len(labels["ball"]) or "x" in marks["shoulder"] or lost
+                    or not recovered_timing(p, case, spec)):
                 raise SystemExit(f"Possession regression in {name}: {marks}")
         print(name, marks, "event frames",
               {k: round(v*0.03) for k, v in p["timesMS"].items()},

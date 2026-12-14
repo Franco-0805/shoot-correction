@@ -184,5 +184,67 @@
         2
       ]
     }
+  },
+  "0.9.3": {
+    "locations": {
+      "catch": {
+        "ball": "+++++++++",
+        "shoulder": "+++++++++"
+      },
+      "running-finish": {
+        "ball": "++++x+++++",
+        "shoulder": "++++++++++"
+      },
+      "screened": {
+        "ball": "-++++++",
+        "shoulder": "-++++++"
+      },
+      "side-finish": {
+        "ball": "++x+++++++__",
+        "shoulder": "++++++++++++"
+      },
+      "two-balls": {
+        "ball": "++++++++++++",
+        "shoulder": "++++++++++++"
+      }
+    },
+    "metrics": {
+      "Ball": [
+        45,
+        48
+      ],
+      "Ball lift": [
+        4,
+        5
+      ],
+      "Controls with pose": [
+        2,
+        3
+      ],
+      "False alarms": [
+        0,
+        3
+      ],
+      "Landing": [
+        1,
+        1
+      ],
+      "Offscreen false": [
+        0,
+        2
+      ],
+      "Release": [
+        5,
+        5
+      ],
+      "Shoulder": [
+        49,
+        50
+      ],
+      "Takeoff": [
+        2,
+        2
+      ]
+    }
   }
 }

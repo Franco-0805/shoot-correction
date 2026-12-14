@@ -283,6 +283,37 @@ extension Basketball {
         return best
     }
 
+    // Estimate the visible lower edge of a shoe against a locally uniform
+    // floor. Use either contrast polarity and reject isolated edges or
+    // textured floor patches. Coordinates are relative to frame height.
+    func sole(below ankle: CGPoint, torso: Double) -> Double? {
+        let unit = torso*Double(height)
+        let x = Int((ankle.x*Double(width)).rounded()), y = Int((ankle.y*Double(height)).rounded())
+        let spread = Int(0.12*unit), depth = Int(0.76*unit)
+        guard spread >= 3, x-spread >= 0, x+spread < width, y >= 0, y+depth+4 < height else { return nil }
+        func light(_ i: Int, _ j: Int) -> Int {
+            let k = 4*(i+j*width)
+            return (Int(pixels[k])+2*Int(pixels[k+1])+Int(pixels[k+2]))/4
+        }
+        var edges = [Int]()
+        for col in (x-spread)...(x+spread) {
+            let floor = light(col,y+depth+3)
+            guard abs(floor-light(col,y+depth+1)) < 30 else { continue }
+            for row in stride(from: y+depth-1, through: y+Int(0.08*unit), by: -1) {
+                let contrast = light(col,row)-floor
+                if abs(contrast) > 65 && contrast*(light(col,row-1)-floor) > 3000 {
+                    edges.append(row)
+                    break
+                }
+            }
+        }
+        guard edges.count >= spread else { return nil }
+        edges.sort()
+        let edge = edges[edges.count*3/4]
+        guard edge-y < depth-1, edges.filter({ abs($0-edge) <= 2 }).count >= spread/2 else { return nil }
+        return Double(edge)/Double(height)
+    }
+
     static func supplement(_ frames: inout [Sample], sideView: Bool) throws {
         let sizes = frames.compactMap { BodyCandidate(left: $0.left,right: $0.right).size }.sorted()
         guard sizes.count >= 5 else { return }

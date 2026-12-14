@@ -89,10 +89,17 @@ enum Video {
             clip.sideView = view.isSide
             clip.track(hand: hand)
             if clip.marks[.release] == nil, clip.marks[.lift] == nil,
-               let recovery = Shooter.recover(observations) {
+               var recovery = Shooter.recover(observations) {
+                try recoverPoses(&recovery.frames, run: recovery.run)
                 clip = Clip(frames: recovery.frames, id: clip.id)
                 clip.sideView = view.isSide
                 clip.possession = recovery.run
+                clip.track(hand: hand)
+            }
+            if clip.possession == nil, let release = clip.marks[.release], clip.marks[.landing] == nil,
+               try recoverFeet(&result, release: release, airborne: clip.marks[.takeoff] != nil) {
+                clip = Clip(frames: result, id: clip.id)
+                clip.sideView = view.isSide
                 clip.track(hand: hand)
             }
             for side in Hand.allCases where clip.possession == nil {
@@ -103,6 +110,119 @@ enum Video {
         }
         await progress(1)
         return clip
+    }
+
+    // Vision positions are measured bottom-up. Both rectangles below are
+    // in top-down pixels, with a uniform scale and no stretching.
+    struct PoseWindow {
+        let source: CGSize
+        let crop: CGRect
+        let content: CGRect
+        static let edge = 480
+
+        init?(size: CGSize, anchor: BodyCandidate) {
+            guard let s = anchor.midpoint(.shoulder), let length = anchor.size,
+                  size.width > 0, size.height > 0 else { return nil }
+            let unit = length*size.height
+            let region = CGRect(x: s.x*size.width-1.30*unit, y: s.y*size.height-2.20*unit,
+                                width: 2.60*unit, height: 5.85*unit)
+            let rect = region.integral.intersection(CGRect(origin: .zero, size: size))
+            guard rect.width > 30, rect.height > 60 else { return nil }
+            source = size
+            crop = rect
+            let scale = 0.58*Double(Self.edge)/max(rect.width,rect.height)
+            let w = rect.width*scale, h = rect.height*scale
+            content = CGRect(x: (Double(Self.edge)-w)/2, y: (Double(Self.edge)-h)/2, width: w, height: h)
+        }
+
+        func original(_ point: CGPoint) -> CGPoint? {
+            let x = point.x*Double(Self.edge), y = point.y*Double(Self.edge)
+            guard content.contains(CGPoint(x:x,y:y)) else { return nil }
+            return CGPoint(x: (crop.minX+(x-content.minX)*crop.width/content.width)/source.width,
+                           y: (crop.minY+(y-content.minY)*crop.height/content.height)/source.height)
+        }
+
+        func raster(_ image: CGImage) -> CGImage? {
+            guard let part = image.cropping(to: crop),
+                  let ctx = CGContext(data: nil, width: Self.edge, height: Self.edge,
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+            ctx.draw(part, in: content)
+            return ctx.makeImage()
+        }
+    }
+
+    private static func poses(in image: CGImage, aspect: Double, window: PoseWindow? = nil) throws -> [BodyCandidate] {
+        let request = VNDetectHumanBodyPoseRequest()
+        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        return (request.results ?? []).compactMap { body in
+            guard let points = try? body.recognizedPoints(.all) else { return nil }
+            func extract(_ keys: [VNHumanBodyPoseObservation.JointName]) -> Pose {
+                var pose = Pose(points: [:], aspect: aspect)
+                for (joint,key) in zip(Joint.allCases,keys) {
+                    guard let p = points[key], p.confidence >= 0.45 else { continue }
+                    let location = CGPoint(x: p.x, y: 1-p.y)
+                    if let window { pose.points[joint] = window.original(location) }
+                    else { pose.points[joint] = location }
+                }
+                return pose
+            }
+            let r = extract([.rightShoulder,.rightElbow,.rightWrist,.rightHip,.rightKnee,.rightAnkle])
+            let l = extract([.leftShoulder,.leftElbow,.leftWrist,.leftHip,.leftKnee,.leftAnkle])
+            return BodyCandidate(left: l, right: r)
+        }
+    }
+
+    static func refocus(_ frame: Sample, anchor: BodyCandidate) -> BodyCandidate? {
+        guard let src = CGImageSourceCreateWithData(frame.jpeg as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(src, 0, nil),
+              let window = PoseWindow(size: CGSize(width: image.width,height: image.height), anchor: anchor),
+              let raster = window.raster(image),
+              let people = try? poses(in: raster, aspect: frame.right.aspect, window: window) else { return nil }
+        return Shooter.match(people, to: anchor)
+    }
+
+    // Limit additional Vision work to the interrupted pose interval. The
+    // held ball's owner stays the reference even when a bystander enters.
+    static func recoverPoses(_ frames: inout [Sample], run: Shooter.Possession) throws {
+        let anchor = BodyCandidate(left: frames[run.lift].left,right: frames[run.lift].right)
+        guard anchor.size != nil else { return }
+        for i in frames.indices where i > run.lift {
+            guard frames[i].seconds-frames[run.lift].seconds <= 1.35,
+                  frames[i].seconds-frames[run.flight].seconds <= 0.20 else { break }
+            try Task.checkCancellation()
+            let original = BodyCandidate(left: frames[i].left,right: frames[i].right)
+            if original.size != nil && original.midpoint(.wrist) != nil { continue }
+            guard let person = autoreleasepool(invoking: { refocus(frames[i], anchor: anchor) }) else { continue }
+            frames[i].left = person.left
+            frames[i].right = person.right
+        }
+    }
+
+    // Only retry missing or anatomically inconsistent ankles around an
+    // observed release. Each replacement must belong to the current torso.
+    static func recoverFeet(_ frames: inout [Sample], release: Int, airborne: Bool) throws -> Bool {
+        var changed = false
+        for i in frames.indices {
+            let dt = frames[i].seconds-frames[release].seconds
+            guard dt >= (airborne ? 0 : -0.44), dt <= 0.42 else { continue }
+            let body = BodyCandidate(left: frames[i].left,right: frames[i].right)
+            guard let unit = body.size, let hip = body.midpoint(.hip) else { continue }
+            func valid(_ p: CGPoint?) -> Bool {
+                guard let p else { return false }
+                return (0.55...2.65).contains((p.y-hip.y)/unit) && abs(p.x-hip.x)*body.right.aspect < 1.5*unit
+            }
+            let left = valid(body.left.points[.ankle]), right = valid(body.right.points[.ankle])
+            if left && right { continue }
+            try Task.checkCancellation()
+            guard let found = autoreleasepool(invoking: { refocus(frames[i], anchor: body) }),
+                  let l = found.left.points[.ankle], let r = found.right.points[.ankle],
+                  valid(l), valid(r) else { continue }
+            if !left { frames[i].left.points[.ankle] = l }
+            if !right { frames[i].right.points[.ankle] = r }
+            changed = true
+        }
+        return changed
     }
 
     static func sample(_ image: CGImage, seconds: Double, detect: Bool, network: SportsBall? = nil) -> Sample? {
@@ -116,26 +236,9 @@ enum Video {
         var people = [BodyCandidate]()
         var poseFailed = false
         if detect {
-            let request = VNDetectHumanBodyPoseRequest()
-            let handler = VNImageRequestHandler(cgImage: image, options: [:])
-            do { try handler.perform([request]) } catch { poseFailed = true }
-            if let bodies = request.results {
-                for body in bodies {
-                    guard let points = try? body.recognizedPoints(.all) else { continue }
-                    func extract(_ keys: [VNHumanBodyPoseObservation.JointName]) -> Pose {
-                        var pose = empty
-                        for (joint,key) in zip(Joint.allCases,keys) {
-                            guard let p = points[key], p.confidence >= 0.45 else { continue }
-                            pose.points[joint] = CGPoint(x: p.x, y: 1-p.y)
-                        }
-                        return pose
-                    }
-                    let r = extract([.rightShoulder,.rightElbow,.rightWrist,.rightHip,.rightKnee,.rightAnkle])
-                    let l = extract([.leftShoulder,.leftElbow,.leftWrist,.leftHip,.leftKnee,.leftAnkle])
-                    people.append(BodyCandidate(left: l, right: r))
-                }
-                if people.count == 1 { right = people[0].right; left = people[0].left }
-            }
+            do { people = try poses(in: image, aspect: aspect) }
+            catch { poseFailed = true }
+            if people.count == 1 { right = people[0].right; left = people[0].left }
         }
         let learned = try? network?.detect(image)
         let color = detect ? BallDetector.candidates(in: image) : []

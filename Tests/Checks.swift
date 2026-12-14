@@ -41,6 +41,7 @@ struct Checks {
         phases()
         coordinationChecks()
         possessionChecks()
+        recoveryChecks()
         try evaluation()
         if CommandLine.arguments.contains("--phases-only") { return }
         var pose = Pose(points: [.shoulder: CGPoint(x:0.25,y:0), .elbow: CGPoint(x:0.5,y:0.5), .wrist: CGPoint(x:0.75,y:0)], aspect: 2)

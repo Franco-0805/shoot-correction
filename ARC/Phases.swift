@@ -141,6 +141,38 @@ struct PhaseDetector {
         }
     }
 
+    /// Heel rise can precede toe lift. Only refine a detected jump when the
+    /// shoe edges stay level despite rising ankles and then visibly lift.
+    private func toeLift(after off: Int, scale: Double, end: Int) -> Int? {
+        func soles(_ i: Int) -> (Double,Double)? {
+            guard let l = frames[i].left.points[.ankle], let r = frames[i].right.points[.ankle],
+                  let image = Basketball(frames[i].jpeg),
+                  let a = image.sole(below: l,torso: scale), let b = image.sole(below: r,torso: scale)
+                else { return nil }
+            return (a,b)
+        }
+        let ground = window(off,0.23,0).filter { $0 < off }.compactMap(soles)
+        guard ground.count >= 3 else { return nil }
+        let l = ground.map { $0.0 }.sorted()[ground.count/2]
+        let r = ground.map { $0.1 }.sorted()[ground.count/2]
+        guard ground.filter({ abs(l-$0.0) < 0.045*scale && abs(r-$0.1) < 0.045*scale }).count >= 3,
+              let initial = soles(off), abs(l-initial.0) < 0.045*scale,
+              abs(r-initial.1) < 0.045*scale else { return nil }
+        var lifted: Int?
+        for i in window(off,0,0.20) where i > off && i < end {
+            guard near(i-1,i), let pair = soles(i) else { return nil }
+            let a = (l-pair.0)/scale, b = (r-pair.1)/scale
+            guard min(a,b) > -0.06 else { return nil }
+            if min(a,b) >= 0 && a+b >= 0.08 {
+                if let lifted { return lifted }
+                lifted = i
+            } else {
+                lifted = nil
+            }
+        }
+        return nil
+    }
+
     private func jump(release: Int, scale: Double, into marks: inout [Moment:Int]) {
         guard let low = marks[.dip] ?? marks[.lift] else { return }
         let drive = marks[.drive] ?? low
@@ -150,7 +182,19 @@ struct PhaseDetector {
             guard let l = frames[i].left.points[.ankle], let r = frames[i].right.points[.ankle] else { return nil }
             return (Double(l.y),Double(r.y))
         }
-        let ground = window(low,0.20,0).compactMap(feet)
+        // If a full hip reversal is unavailable, the gather may still
+        // include a step. Estimate the floor near the lowest observed hip
+        // with a pair of ankles, without inventing a dip marker.
+        var stance = low
+        if marks[.dip] == nil {
+            let supported = window(low,0,0.30).filter {
+                $0 < release && feet($0) != nil && pose($0).points[.hip] != nil
+            }
+            if supported.count >= 3, let deepest = supported.max(by: {
+                pose($0).points[.hip]!.y < pose($1).points[.hip]!.y
+            }) { stance = deepest }
+        }
+        let ground = window(stance,0.20,0).compactMap(feet)
         guard ground.count >= 3 else { return }
         let l = ground.map { $0.0 }.sorted()[ground.count/2]
         let r = ground.map { $0.1 }.sorted()[ground.count/2]
@@ -159,7 +203,7 @@ struct PhaseDetector {
             return min(l-a,r-b)/scale
         }
         guard let off = window(release,0.55,0.12).first(where: { i in
-            guard i > drive, i+2 < frames.count, let before = clearance(i-1), before <= 0.10,
+            guard i > max(drive,stance), i+2 < frames.count, let before = clearance(i-1), before <= 0.10,
                   near(i-1,i), (clearance(i) ?? 0) > 0.10 else { return false }
             // A single missing pair of ankles after takeoff is tolerable.
             // Require three observed airborne pairs, including the transition.
@@ -171,15 +215,55 @@ struct PhaseDetector {
         marks[.takeoff] = off
         let flight = window(off,0,0.95)
         for i in flight where i > max(release,off+2) && i+1 < frames.count {
-            guard let last = clearance(i-1), let now = clearance(i), let next = clearance(i+1),
-                  near(i-1,i), near(i,i+1), last > 0.07, now <= 0.07, next <= 0.09 else { continue }
-            marks[.landing] = i
+            // A missing frame before the transition may be skipped, but the
+            // contact candidate and its confirmation must both be observed.
+            let prior = clearance(i-1) != nil ? i-1 : i-2
+            guard near(prior,i), near(i,i+1), let last = clearance(prior),
+                  let now = clearance(i), let next = clearance(i+1),
+                  last > 0.07, now <= 0.07, next <= 0.09,
+                  let initial = feet(i) else { continue }
+            // On running shots the landing plane can differ from the plant
+            // plane. If BOTH ankles keep dropping substantially, wait for
+            // the first supported slowdown instead of using the crossing.
+            var contact = i
+            var drop = 0.0
+            for j in window(i,0,0.30) where j > i {
+                // Extend only a sustained descent. Do not include another
+                // step after the ankles have already settled.
+                if time(j)-time(i) > 0.17 && (drop <= 0.18 || time(j)-time(contact) > 0.09) { break }
+                guard near(j-1,j), let pair = feet(j) else { break }
+                let descent = min(pair.0-initial.0,pair.1-initial.1)/scale
+                if descent < drop-0.06 { break }
+                if descent > drop {
+                    drop = descent
+                    contact = j
+                }
+            }
+            if drop > 0.18 {
+                guard contact+1 < frames.count, near(contact,contact+1),
+                      let after = feet(contact+1),
+                      abs(min(after.0-initial.0,after.1-initial.1)/scale-drop) <= 0.09 else { continue }
+                // Choose the start of the settled band, before the knees
+                // finish absorbing the landing.
+                marks[.landing] = (i...contact).first { j in
+                    guard let pair = feet(j) else { return false }
+                    return min(pair.0-initial.0,pair.1-initial.1)/scale >= drop-0.10
+                }
+            } else {
+                marks[.landing] = i
+            }
             break
         }
-        let airborne = flight.filter { $0 < (marks[.landing] ?? frames.count) && (clearance($0) ?? 0) > 0.07 }
+        if marks[.dip] == nil, let takeoff = toeLift(after: off, scale: scale, end: marks[.landing] ?? frames.count) {
+            marks[.takeoff] = takeoff
+        }
+        let start = marks[.takeoff] ?? off
+        let airborne = flight.filter {
+            $0 >= start && $0 < (marks[.landing] ?? frames.count) && (clearance($0) ?? 0) > 0.07
+        }
         func hip(_ i: Int) -> Double? { pose(i).points[.hip].map { Double($0.y) } }
         guard let peak = airborne.filter({ hip($0) != nil }).min(by: { hip($0)! < hip($1)! }),
-              peak > off, let h = hip(peak), let up = hip(off), up-h > scale*0.04,
+              peak > start, let h = hip(peak), let up = hip(start), up-h > scale*0.04,
               airborne.contains(where: { $0 > peak && (hip($0) ?? h)-h > scale*0.04 }) else { return }
         marks[.apex] = peak
     }
@@ -501,6 +585,55 @@ extension PhaseDetector {
                     }
                     return (i+1,descending)
                 }
+            }
+        }
+        return nil
+    }
+}
+
+extension PhaseDetector {
+    /// After an interrupted two-hand hold, use the same raised wrist on
+    /// both sides of separation. The flight shortcut only limits the search.
+    func recoveredRelease(nearFlight flight: Int) -> Int? {
+        let range = window(flight,0.17,0.23)
+        let radii = range.compactMap { path[$0]?.radius }.sorted()
+        guard radii.count >= 5 else { return nil }
+        let r = radii[radii.count/2]
+        guard r > 0 else { return nil }
+        for side in [hand, hand == .right ? .left : .right] {
+            func gap(_ i: Int) -> Double? {
+                let p = frames[i].pose(side)
+                let body = BodyCandidate(left: frames[i].left,right: frames[i].right)
+                guard let w = p.points[.wrist], let s = body.midpoint(.shoulder),
+                      let unit = body.size, s.y-w.y > 0.35*unit,
+                      let ball = path[i], (0.55...1.65).contains(ball.radius/r) else { return nil }
+                return ball.distance(to: w,aspect: p.aspect)
+            }
+            let seen = range.filter { gap($0) != nil }
+            for (a,b) in zip(seen,seen.dropFirst()) where near(a,b) {
+                guard abs(time(b)-time(flight)) <= 0.11, let first = path[a], let ball = path[b],
+                      let w = frames[b].pose(side).points[.wrist],
+                      let heldGap = gap(a), heldGap <= 1.8*r, let separation = gap(b),
+                      separation > 1.85*r, separation-heldGap > 0.55*r,
+                      w.y-ball.center.y > 1.25*r, first.center.y-ball.center.y > 0.48*r,
+                      seen.contains(where: { $0 < a && time(a)-time($0) <= 0.13 && (gap($0) ?? .infinity) <= 1.8*r }),
+                      let c = seen.first(where: { $0 > b }), near(b,c),
+                      let next = path[c], let confirmation = gap(c),
+                      confirmation-separation > 0.5*r,
+                      ball.center.y-next.center.y > 0.55*r,
+                      [first,ball,next].filter({ $0.source != .patch }).count >= 2 else { continue }
+                // A return to either hand, or a reversal of the upward
+                // path, can indicate a fake or a mistaken association.
+                let tail = window(b,0,0.14).filter { $0 > b }
+                let reversal = tail.contains { i in
+                    guard let hit = path[i] else { return false }
+                    if hit.center.y > ball.center.y+0.3*r { return true }
+                    return [frames[i].left,frames[i].right].contains { pose in
+                        guard let wrist = pose.points[.wrist] else { return false }
+                        return hit.distance(to: wrist,aspect: pose.aspect) < 1.5*r
+                    }
+                }
+                if !reversal { return b }
             }
         }
         return nil

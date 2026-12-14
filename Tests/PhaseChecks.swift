@@ -65,6 +65,16 @@ extension Checks {
             clip.track(hand: hand)
             precondition(clip.marks[.lift] == 9 && clip.marks[.release] == 27 && clip.marks[.follow] == nil)
         }
+        // Two erroneous wrist positions briefly separate and then return.
+        let transient = jumpShot().enumerated().map { i, frame -> Sample in
+            var p = frame.right
+            if i == 22 || i == 23 {
+                p.points[.wrist] = CGPoint(x: 0.53, y: frame.candidates[0].center.y + (i == 22 ? 0.13 : 0.16))
+            }
+            return Sample(seconds: frame.seconds, jpeg: frame.jpeg, right: p, left: frame.left, candidates: frame.candidates)
+        }
+        let recovered = Tracking.analyze(transient, hand: .right)
+        precondition(recovered.suggestions[.release] == 25)
         let ground = Tracking.analyze(jumpShot(jump: false), hand: .right).suggestions
         let hidden = Tracking.analyze(jumpShot(hideAnkles: true), hand: .right).suggestions
         for event in [Moment.takeoff, .apex, .landing] {

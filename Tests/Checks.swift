@@ -5,6 +5,21 @@ import ImageIO
 @main
 struct Checks {
     static func main() async throws {
+        if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--benchmark" {
+            do { try await Benchmark.run(URL(fileURLWithPath: CommandLine.arguments[2])) }
+            catch { print("Benchmark failed:", error.localizedDescription); exit(1) }
+            return
+        }
+        var audit = EventAudit()
+        audit.score(actual: 200, expectedMS: 220)
+        audit.score(actual: 420, expectedMS: 410)
+        audit.score(actual: nil, expectedMS: 300)
+        audit.score(actual: 200, expectedMS: nil)
+        audit.score(actual: nil, expectedMS: nil)
+        precondition(audit.expected == 3 && audit.errors.count == 2)
+        precondition(audit.meanAbsolute == 15 && audit.bias == -5)
+        precondition(audit.falsePositives == 1 && audit.negatives == 2)
+        print("PASS · event validation counts misses, bias and false positives separately")
         phases()
         try evaluation()
         if CommandLine.arguments.contains("--phases-only") { return }
@@ -43,6 +58,13 @@ struct Checks {
         precondition(zip(imported.frames,imported.frames.dropFirst()).allSatisfy { $0.seconds < $1.seconds })
         precondition(imported.tracking.path.isEmpty && imported.marks.isEmpty)
         print("PASS · rotated 1s MOV, \(imported.frames.count) samples, monotone timestamps, no angles on blank frames")
+        let labels = url.deletingPathExtension().appendingPathExtension("json")
+        defer { try? FileManager.default.removeItem(at: labels) }
+        let row: [String:Any] = ["file":url.lastPathComponent, "view":"Right", "hand":"Right",
+                                 "timesMS":[String:Double](), "absent":["Release","Landing"]]
+        try JSONSerialization.data(withJSONObject: [row]).write(to: labels)
+        print("Synthetic blank movie benchmark")
+        try await Benchmark.run(labels)
         let moving = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mov")
         defer { try? FileManager.default.removeItem(at: moving) }
         try await makeMovie(moving, moving: true)

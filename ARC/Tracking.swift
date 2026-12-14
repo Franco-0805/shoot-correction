@@ -194,6 +194,15 @@ struct Tracking: Sendable {
                   b.time-a.time <= 0.085, c.time-b.time <= 0.085,
                   a.y-b.y > 0.12*b.ball.radius, a.y-c.y > 0.6*b.ball.radius,
                   points[max(0,j-4)..<j].filter({ $0.held }).count >= 2 else { continue }
+            // A brief wrist swap or a shrinking box can look like separation.
+            // Check the physical gap using one shared radius, then veto an
+            // immediate return to the hand when subsequent frames are present.
+            let scale = [a.ball.radius,b.ball.radius,c.ball.radius].sorted()[1]
+            guard let prevGap = a.wristGap,
+                  gap*b.ball.radius - prevGap*a.ball.radius > 0.16*scale,
+                  next*c.ball.radius - gap*b.ball.radius > 0.15*scale else { continue }
+            let returns = points.dropFirst(j+2).prefix { $0.time-b.time <= 0.135 }
+            if returns.contains(where: { $0.held }) { continue }
             release = j
             break
         }

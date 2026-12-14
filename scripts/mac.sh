@@ -1,5 +1,8 @@
 #!/bin/bash
 set -euo pipefail
+if [[ "${2:-}" == --benchmark && "${3:-}" != /* ]]; then
+  set -- "$1" "$2" "$PWD/${3:-}"
+fi
 cd "$(dirname "$0")/.."
 mkdir -p .build
 args=(-swift-version 5 -module-cache-path "$PWD/.build/cache")
@@ -12,7 +15,7 @@ if grep -qs 'module SwiftBridging' "$inc/module.modulemap" && grep -qs 'module S
 fi
 if [[ "${1:-}" == test ]]; then
   swiftc "${args[@]}" ARC/Motion.swift ARC/Tracking.swift ARC/Video.swift ARC/SportsBall.swift ARC/Phases.swift ARC/Evaluation.swift ARC/Library.swift Tests/*.swift -o .build/checks
-  if [[ "${2:-}" != --build-only ]]; then .build/checks; fi
+  if [[ "${2:-}" != --build-only ]]; then .build/checks "${@:2}"; fi
   exit
 fi
 app="ARC Preview.app"
@@ -34,8 +37,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>ARC</string>
 <key>CFBundleIdentifier</key><string>local.arc.shotstudio.preview</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.4</string>
-<key>CFBundleVersion</key><string>4</string>
+<key>CFBundleShortVersionString</key><string>0.5</string>
+<key>CFBundleVersion</key><string>5</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 </dict></plist>
 PLIST

@@ -3,7 +3,7 @@ import Foundation
 extension Checks {
     @MainActor static func evaluation() throws {
         func sample(scale: Double = 1, lift: Int? = nil, type: ShotType = .practice,
-                    view: Viewpoint = .right, hideKnee: Bool = false) -> ShotSummary {
+                    view: Viewpoint = .right, hideKnee: Bool = false, pace: Double = 1, gap: Bool = false, jitter: Bool = false) -> ShotSummary {
             let frames = jumpShot().map { f in
                 var p = f.right
                 if !hideKnee { p.points[.knee] = CGPoint(x: 0.49, y: 0.74) }
@@ -11,12 +11,16 @@ extension Checks {
                     CGPoint(x: 0.5+(point.x-0.5)*scale, y: 0.5+(point.y-0.5)*scale)
                 }
                 p.points = p.points.mapValues(transform)
+                if abs(f.seconds - 10.0/30) < 0.001 && jitter {
+                    p.points[.knee] = CGPoint(x: 0.68, y: 0.74)
+                }
+                if abs(f.seconds - 9.0/30) < 0.001 && gap { p.points[.knee] = nil }
                 let balls = f.candidates.map {
                     Ball(center: transform($0.center),radius: $0.radius*scale,quality: $0.quality)
                 }
                 var left = f.left
                 left.points = left.points.mapValues(transform)
-                return Sample(seconds: f.seconds, jpeg: Data("private-frame".utf8), right: p, left: left, candidates: balls)
+                return Sample(seconds: f.seconds*pace, jpeg: Data("private-frame".utf8), right: p, left: left, candidates: balls)
             }
             var clip = Clip(frames: frames)
             clip.track(hand: .right)
@@ -44,10 +48,45 @@ extension Checks {
         precondition(Report(shot: sample(lift: 12),profile: solo).focus.isEmpty)
         let late = sample(lift: 16)
         let report = Report(shot: late,profile: solo)
-        precondition(report.focus.count == 2)
+        precondition(report.focus.count == 1 && report.focus[0].id == .liftOffset)
+        precondition(report.focus[0].evidence == .single)
         precondition(report.rows.first { $0.id == .liftOffset }!.delta > 160)
         precondition(report.rows.first { $0.id == .liftDuration }!.delta < -160)
         print("PASS · 12 readings, scale invariance, missing joints, self/view/type exclusions, signed timing and review bands")
+
+        let slower = sample(pace: 1.5)
+        let aligned = Report(shot: slower,profile: solo)
+        let duration = aligned.rows.first { $0.id == .liftDuration }!
+        precondition(duration.delta > 200 && abs(duration.paceDelta!) < 2)
+        precondition(duration.evidence == .pace && aligned.focus.isEmpty)
+        let jitter = Report(shot: sample(jitter: true),profile: solo)
+        let spike = jitter.rows.first { $0.id == .knee }!
+        precondition(abs(spike.delta) > 20 && spike.evidence == .uncertain)
+        let missing = Report(shot: sample(gap: true),profile: solo)
+        precondition(missing.rows.first { $0.id == .knee }?.evidence == .uncertain)
+
+        var refs = solo
+        refs.shots += [sample(),sample()]
+        var mine = PlayerProfile(name: "Practice",shot: sample(lift: 15))
+        mine.shots += [sample(lift: 16),first,late,late]
+        let repeated = Report(shot: late,profile: refs,history: mine)
+        precondition(repeated.historyCount == 2)
+        precondition(repeated.focus.count == 1 && repeated.focus[0].evidence == .repeated)
+        precondition(repeated.focus[0].usableRefs == 3 && repeated.focus[0].support == 3)
+        mine.shots.append(sample())
+        precondition(Report(shot: late,profile: refs,history: mine).focus.first?.evidence == .repeated)
+        mine.shots.append(sample(lift: 6))
+        let variable = Report(shot: late,profile: refs,history: mine)
+        precondition(variable.focus.isEmpty && variable.rows.first { $0.id == .liftOffset }?.evidence == .variable)
+        var slowHistory = PlayerProfile(name: "Pace",shot: sample(pace: 1.5))
+        slowHistory.shots.append(sample(pace: 1.6))
+        let shorter = Report(shot: late,profile: refs,history: slowHistory)
+        precondition(shorter.rows.first { $0.id == .liftDuration }?.support == 1)
+        let longer = Report(shot: sample(lift: 6),profile: refs,history: slowHistory)
+        precondition(longer.rows.first { $0.id == .liftDuration }?.support == 1)
+        let legacy = try JSONDecoder().decode(Reading.self,from: Data(#"{"metric":"knee","value":90,"automatic":true,"samplingMS":0}"#.utf8))
+        precondition(legacy.sensitivity == nil && legacy.cycleMS == nil)
+        print("PASS · tempo matching, shared event suppression, missing frames, jitter, overlapping samples, repeatability and legacy readings")
 
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

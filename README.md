@@ -1,4 +1,4 @@
-# Shoot Correction · ARC 0.4
+# Shoot Correction · ARC 0.5
 
 An on-device SwiftUI shot review tool for iPhone with a macOS preview. Import a single shot and a reference, inspect a ball trajectory, and compare synchronized frames across 12 editable landmarks.
 
@@ -50,11 +50,17 @@ Lift can precede the hip low point. Release can precede or follow the apex. A gr
 1. Import your shot under **My shot**. Choose **View shot report** for measurements even without a reference. Review automatic markers in the studio and reopen the report after edits.
 2. Under **Reference**, import another clip of the same shot type and view. **Save as reference** stores a named snapshot of the measurements from either clip. Use the same name, hand, type and view to add another sample to the profile. There are no preloaded NBA profiles.
 3. Return to **My shot** and select the current reference or a saved profile in the report. Comparisons require the same shot type and camera position. The current clip is excluded from its own target. Reimports with identical sampled JPEG bytes and timestamps have the same ID. Re-encoding or trimming may change that ID.
-4. Tap a **Review first** item to inspect the corresponding frame. The report lists up to two differences outside the review bands, ranked by absolute difference divided by band width. It never assigns an overall technique or shooting accuracy score.
+4. Save your own attempts under one profile name. Select a different target in **Compare with**, then select your own profile under **My other shots**. The latter is optional. Only the same hand, type and view are eligible for history. Overlapping clip IDs are excluded. Select the right person explicitly. ARC cannot verify identity.
+5. Tap a **Review first** item to inspect the frame. The report prioritizes recurring differences over single attempts and ranks by distance relative to the review band, rounded to tenths. At most two items appear. Items sharing a marker cannot occupy both slots. All available raw measurements remain visible.
 
 The report supports six timing intervals (dip duration, lift relative to hip low point, lift to release, set to release, arm extension relative to leg drive, release relative to jump apex), four side-view angles (knee and hip at low point, elbow at set and release), and two ball heights at set and release. Ball height is 100 times vertical distance above the shooting shoulder divided by projected shoulder-to-hip length, correcting horizontal coordinates for frame aspect ratio. This compensates for uniform zoom, not perspective or individual limb proportions.
 
-For each shared metric, the center is the median of available reference values. Half-band width is the larger of twice the median absolute deviation and a provisional floor. Floors are 8° for angles, 12 percentage points of torso length for heights and at least 50 ms for timing (increased to cover local sample spacing in both clips). These are unvalidated display heuristics, not biomechanical standards. A one-shot comparison describes that clip only. The sample count and automatic marker status are shown per metric.
+### How review priorities work
+
+- Each target is the median of the usable reference values. The half-band is the largest of twice their median absolute deviation, a floor (8° for angles, 12 torso percentage points for heights, 50 ms for timing), and the sum of local and median reference sensitivities.
+- For timing, sensitivity sums a half-sample at each endpoint using actual timestamps. For geometry it uses the largest change to an adjacent frame. Missing neighbors, more than 100 ms to an adjacent sample or isolated spikes (>16° or >24 torso percentage points on both sides) leave the metric descriptive only. Older 0.4 snapshots without sensitivity estimates still load. Rebuild their profiles from original clips for repeated-shot analysis.
+- If overall dip-to-release time differs beyond the band, compare each eligible interval as a fraction of its own shot duration. Multiply the reference median fraction by the current duration. If this explains the difference or reverses its direction, withhold that cue. This requires a complete timed span of at least 250 ms and excludes release relative to the jump apex.
+- A repeated difference needs at least three distinct usable shots and at least 75% of usable shots outside their individual bands in the same direction, including the current shot. For those with pace adjustments, the direction must persist beyond the band after adjustment. Specific coaching prompts also require at least three eligible reference shots. An isolated difference prompts frame review only. These thresholds are engineering heuristics, not validated coaching or medical standards.
 
 Clips and markers clear on quit. Named profiles persist in Application Support under `ARC-ShotStudio/profiles-v1.json`. This file contains the profile name, type, camera position, hand, content IDs and numeric readings with sampling and marker metadata. It contains no video, images or source paths. **Library** can delete an entire profile. Use clips you have permission to use. No videos are uploaded for inference.
 
@@ -69,3 +75,21 @@ ARC_TEST_IMAGE=/path/to/Basketball.png ./scripts/mac.sh test
 ```
 
 The positive fixture and synthetic tracks test detection and timing separately. Accuracy on real shooting footage has not yet been measured.
+
+### Evaluating independently labeled clips
+
+Save a JSON manifest next to local test videos, outside the repository. Enter actual source-video times in milliseconds. The example below illustrates the format only.
+
+```json
+[
+  {
+    "file": "standing.mov",
+    "view": "Right",
+    "hand": "Right",
+    "timesMS": {"Low point": 800, "Ball lift": 833, "Release": 1233},
+    "absent": ["Takeoff", "Jump apex", "Landing"]
+  }
+]
+```
+
+Run `./scripts/mac.sh test --benchmark /path/to/labels.json`. Use the exact event names from `Moment` in `ARC/Motion.swift`. Leave occluded or unannotated events out of both fields. Mark only known negatives as absent. Duplicate movies are rejected. The summary reports hits versus expected labels, mean absolute error and signed bias (positive means late) among detected events, and false positives versus known negatives. A hit means the event was returned, regardless of timing error. Check coverage and timing together. Keep evaluation players separate from clips used to adjust thresholds.

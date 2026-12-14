@@ -75,6 +75,8 @@ struct Dashboard: View {
     let clip: Clip
     let shot: ShotSummary
     let profiles: [PlayerProfile]
+    let personalOptions: [PlayerProfile]
+    @State private var historyID: UUID?
     @State private var selected: UUID?
     @State private var evidence: Metric?
     @Environment(\.dismiss) private var dismiss
@@ -84,12 +86,15 @@ struct Dashboard: View {
         self.shot = shot
         let current = reference.map { PlayerProfile(name: "Current reference", shot: $0, id: $0.id) }
         profiles = ([current].compactMap { $0 } + saved).filter { !$0.samples(for: shot).isEmpty }
-        _selected = State(initialValue: profiles.first?.id)
+        personalOptions = saved.filter { $0.hand == shot.hand && !$0.samples(for: shot).isEmpty }
+        _selected = State(initialValue: profiles.first(where: { $0.id == reference?.id })?.id)
     }
 
     var body: some View {
         let profile = profiles.first { $0.id == selected }
-        let report = Report(shot: shot, profile: profile)
+        let options = personalOptions.filter { $0.id != selected }
+        let history = options.first { $0.id == historyID }
+        let report = Report(shot: shot, profile: profile, history: history)
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
@@ -106,6 +111,21 @@ struct Dashboard: View {
                             Text("\(p.name) · \(p.hand.rawValue) · n=\(p.samples(for: shot).count)").tag(Optional(p.id))
                         }
                     }.pickerStyle(.menu)
+                }
+                if let profile, !options.isEmpty {
+                    Picker("My other shots", selection: $historyID) {
+                        Text("This shot only").tag(nil as UUID?)
+                        ForEach(options) { p in
+                            Text(p.name).tag(Optional(p.id))
+                        }
+                    }.pickerStyle(.menu)
+                    if history != nil {
+                        Text("Using \(report.historyCount) additional shots. Shared clips and the current clip are excluded from your history.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Text("Choose a profile of your own shots to check for repeated differences against " + profile.name + ".")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 summary(report, profile)
                 if let metric = evidence, let i = clip.marks[metric.event] {
@@ -130,7 +150,21 @@ struct Dashboard: View {
                                     Spacer()
                                     Image(systemName: "viewfinder")
                                 }
-                                Text(item.id.cue(higher: item.delta > 0)).font(.subheadline)
+                                Text(item.evidence.rawValue + " · " + item.id.format(item.delta,signed: true))
+                                    .font(.subheadline.bold()).foregroundStyle(Palette.rust)
+                                if item.evidence == .repeated {
+                                    Text("\(item.support) of \(item.attempts) shots beyond the band in the same direction.")
+                                        .font(.footnote)
+                                    if item.usableRefs >= 3 {
+                                        Text(item.id.cue(higher: item.delta > 0)).font(.subheadline)
+                                    } else {
+                                        Text("Fewer than three reference samples. Check more reference shots before changing form.")
+                                            .font(.footnote)
+                                    }
+                                } else {
+                                    Text("Review the marked frames. A single comparison cannot establish a habit.")
+                                        .font(.footnote)
+                                }
                             }.padding(15).frame(maxWidth: .infinity, alignment: .leading)
                                 .background(Palette.orange.opacity(0.13), in: RoundedRectangle(cornerRadius: 15))
                         }.buttonStyle(.plain)
@@ -150,7 +184,8 @@ struct Dashboard: View {
             }.padding(22)
         }
         .background(Palette.paper).foregroundStyle(Palette.ink).tint(Palette.rust)
-        .onChange(of: selected) { _, _ in evidence = nil }
+        .onChange(of: selected) { _, _ in evidence = nil; historyID = nil }
+        .onChange(of: historyID) { _, _ in evidence = nil }
         #if os(macOS)
         .frame(width: 530,height: 710)
         #endif
@@ -170,10 +205,21 @@ struct Dashboard: View {
             } else if let profile {
                 Text(profile.name).font(.headline)
                 if report.rows.isEmpty { Text("No shared measurements. Check the markers in both clips.") }
-                else if report.focus.isEmpty { Text("No differences exceeded the review thresholds.") }
-                else { Text("Tap a focus item to inspect the frame.") }
+                else if !report.focus.isEmpty { Text("Tap a focus item to inspect the frame.") }
+                else if report.rows.contains(where: { $0.evidence == .reversal }) {
+                    Text("Matching the overall pace changes the direction of a timing difference. Review the sequence before adjusting.")
+                }
+                else if report.rows.contains(where: { $0.evidence == .pace }) {
+                    Text("Your overall pace differs. Some timing gaps fall inside the band after aligning the two shooting rhythms.")
+                }
+                else if report.rows.contains(where: { $0.evidence == .variable }) {
+                    Text("Differences vary across shots. Review the measurements below before changing technique.")
+                } else if report.rows.contains(where: { $0.evidence == .uncertain }) {
+                    Text("Some readings lack nearby frames. Check these markers before comparing.")
+                }
+                else { Text("No differences exceeded the review bands.") }
             } else {
-                Text("Add a different reference with the same view and shot type to see differences.")
+                Text(profiles.isEmpty ? "Add a different reference with the same view and shot type." : "Choose a reference above to see differences.")
             }
         }.padding(19).frame(maxWidth: .infinity,alignment: .leading)
             .foregroundStyle(Palette.paper).background(Palette.ink,in: RoundedRectangle(cornerRadius: 20))
@@ -191,8 +237,18 @@ struct Dashboard: View {
                     Text("Ref \(item.metric.format(match.target)) · n=\(match.count)")
                     Spacer()
                     Text(item.metric.format(match.delta,signed: true)).fontWeight(.bold)
-                        .foregroundStyle(match.distance > 1 ? Palette.rust : Palette.ink)
+                        .foregroundStyle(match.evidence == .repeated ? Palette.rust : Palette.ink)
                 }.font(.subheadline)
+                Text(match.evidence.rawValue).font(.footnote.bold())
+                if let delta = match.paceDelta, match.evidence != .uncertain {
+                    Text("At your pace: " + item.metric.format(delta, signed: true) + " vs. reference")
+                        .font(.caption)
+                }
+                if match.attempts > 1 && match.evidence != .uncertain {
+                    Text("Your median " + item.metric.format(match.personalMedian) + " · " + String(match.attempts) + " usable shots")
+                        .font(.caption)
+                }
+                if match.evidence != .uncertain {
                 GeometryReader { box in
                     let scale = max(match.tolerance*2,abs(match.delta)*1.15)
                     let half = box.size.width / 2
@@ -204,11 +260,12 @@ struct Dashboard: View {
                         Circle().fill(Palette.orange).frame(width: 12,height: 12).offset(x: half-6 + half*match.delta/scale)
                     }
                 }.frame(height: 16).accessibilityHidden(true)
+                }
             }
             HStack {
                 Text((match?.hasAuto ?? item.automatic) ? "Includes auto markers" : "Manual markers")
                 Spacer()
-                if let match { Text("Band ±" + item.metric.format(match.tolerance)) }
+                if let match, match.evidence != .uncertain { Text("Band ±" + item.metric.format(match.tolerance)) }
             }.font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -219,6 +276,8 @@ struct Dashboard: View {
             if !report.rows.isEmpty {
                 Text("Orange dot = your value. Center line = reference median. The shaded band is a review threshold. Each row scales independently. A difference does not establish a flaw.")
             }
+            Text("At your pace rescales reference timing to your dip-to-release duration. The measured difference stays visible.")
+            Text("Repeated means at least three shots and at least 75% of usable shots outside the band on the same side, including this shot. Older profiles without neighboring-frame data are descriptive only.")
             Text("Timing uses the second event minus the first for durations. For “vs.” rows, positive means the named action came later. TL = projected shoulder-to-hip length. Height is measured above the shoulder.")
             Text("Missing markers and unclear joints are omitted. Compare similar camera angles. Check automatic markers before changing your form.")
         }.font(.footnote).foregroundStyle(.secondary)

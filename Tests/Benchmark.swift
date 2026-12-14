@@ -1,0 +1,83 @@
+import Foundation
+
+// Optional offline validation. Unlabeled events must never count as failures
+// or successes. Keep event detection separate from timing conditional on a hit.
+struct EventAudit {
+    var expected = 0
+    var errors: [Double] = []
+    var negatives = 0
+    var falsePositives = 0
+
+    mutating func score(actual: Double?, expectedMS: Double?) {
+        if let expectedMS {
+            expected += 1
+            if let actual { errors.append(actual - expectedMS) }
+        } else {
+            negatives += 1
+            if actual != nil { falsePositives += 1 }
+        }
+    }
+
+    var meanAbsolute: Double? {
+        errors.isEmpty ? nil : errors.map(abs).reduce(0,+)/Double(errors.count)
+    }
+    var bias: Double? {
+        errors.isEmpty ? nil : errors.reduce(0,+)/Double(errors.count)
+    }
+}
+
+enum Benchmark {
+    struct Case: Decodable {
+        let file: String
+        let view: Viewpoint
+        let hand: Hand
+        let timesMS: [String:Double]
+        let absent: [String]
+    }
+
+    struct Invalid: LocalizedError {
+        let reason: String
+        var errorDescription: String? { reason }
+    }
+
+    static func run(_ url: URL) async throws {
+        let cases = try JSONDecoder().decode([Case].self,from: Data(contentsOf: url))
+        guard !cases.isEmpty else { throw Invalid(reason: "Expected at least one annotated clip.") }
+        let folder = url.deletingLastPathComponent()
+        let weights = URL(fileURLWithPath: "Models/YOLOv3Int8LUT.mlmodel")
+        let detector = FileManager.default.fileExists(atPath: weights.path) ? try SportsBall(url: weights) : nil
+        var audits = [Moment:EventAudit]()
+        var seen = Set<UUID>()
+        var processed = 0, modelFrames = 0
+        let labels = Set(Moment.allCases.map { $0.rawValue })
+        for (offset,c) in cases.enumerated() {
+            let absent = Set(c.absent), present = Set(c.timesMS.keys)
+            guard !present.union(absent).isEmpty, present.isDisjoint(with: absent),
+                  present.union(absent).isSubset(of: labels), absent.count == c.absent.count,
+                  c.view != .hands, c.timesMS.values.allSatisfy({ (0...8000).contains($0) }) else {
+                throw Invalid(reason: "Invalid or conflicting labels for case \(offset+1).")
+            }
+            let source = folder.appendingPathComponent(c.file)
+            let clip = try await Video.analyze(source, view: c.view, hand: c.hand,
+                                               detector: detector, useBundled: false) { _ in }
+            guard seen.insert(clip.id).inserted else { throw Invalid(reason: "Duplicate movie.") }
+            guard c.timesMS.values.allSatisfy({ $0 <= clip.frames.last!.seconds*1000+100 }) else {
+                throw Invalid(reason: "Event beyond clip duration in case \(offset+1).")
+            }
+            processed += clip.frames.count
+            modelFrames += clip.frames.filter { $0.ranModel }.count
+            for event in Moment.allCases where present.contains(event.rawValue) || absent.contains(event.rawValue) {
+                let ms = clip.marks[event].map { clip.frames[$0].seconds*1000 }
+                audits[event,default: EventAudit()].score(actual: ms, expectedMS: c.timesMS[event.rawValue])
+            }
+        }
+        print("Clips: \(seen.count), Core ML frames: \(modelFrames)/\(processed)")
+        print("event,hits,expected,mean_absolute_ms,signed_bias_ms,false_positives,absent")
+        func number(_ x: Double?) -> String { x.map { String(format: "%.2f",$0) } ?? "NA" }
+        for event in Moment.allCases {
+            guard let a = audits[event] else { continue }
+            print([event.rawValue,String(a.errors.count),String(a.expected),number(a.meanAbsolute),
+                   number(a.bias),String(a.falsePositives),String(a.negatives)].joined(separator: ","))
+        }
+    }
+}

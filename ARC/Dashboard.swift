@@ -210,7 +210,11 @@ struct Dashboard: View {
                     .font(.system(size: 54,weight: .bold, design: .rounded))
                 Text(count == 1 ? "metric" : "metrics").font(.title3)
             }
-            if shot.readings.isEmpty {
+            if clip.marks[.release] == nil && !clip.automatic.isEmpty {
+                Text("Release is missing. Mark it on the timeline before using automatic measurements for coaching.")
+            } else if clip.needsTimingReview && !clip.automatic.isEmpty {
+                Text("Check assisted markers on the timeline. Tap Mark here to confirm each one before comparing automatic measurements.")
+            } else if shot.readings.isEmpty {
                 Text("No reliable measurements yet. Review the low point, lift and release markers.")
             } else if let profile {
                 Text(profile.name).font(.headline)
@@ -274,7 +278,7 @@ struct Dashboard: View {
             }
             HStack {
                 if item.assisted == true {
-                    Text("Assisted estimate · Verify in timeline")
+                    Text("Review needed · Check the timeline")
                 } else {
                     Text((match?.hasAuto ?? item.automatic) ? "Includes auto markers" : "Manual markers")
                 }

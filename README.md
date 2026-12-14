@@ -1,4 +1,4 @@
-# Shoot Correction · ARC 0.8
+# Shoot Correction · ARC 0.9
 
 An on-device SwiftUI shot review tool for iPhone with a macOS preview. Import a single shot and a reference, inspect a ball trajectory, and compare synchronized frames across 12 editable landmarks.
 
@@ -27,6 +27,8 @@ From the project root, fetch the model once before building either target.
 ## How to read the estimates
 
 The detector combines general-purpose COCO sports-ball boxes with orange, round image regions. A constant-velocity Kalman filter helps link observations using their timestamps. Predictions alone never create a ball observation. If the first pass cannot establish a lift-to-release interval of at least 250 ms, a small basketball classifier searches near the hands and above them. It compares image patches with nearby frames to reduce confusion with stationary objects. Different types of balls, other people, similar objects, occlusion and camera movement can confuse it. Vision estimates 2D joint positions. Projected angles are displayed only for side views.
+
+In side views, if a wrist is hidden, ARC may search above a shoulder seen in the last 200 ms. A secondary timing check uses recent possession, an upward trajectory and increasing separation from the same visible wrist across adjacent frames. Either wrist can support this check. Angles still use only the selected shooting side. These estimates require timeline review.
 
 When multiple people appear, ARC tracks shoulders and hips across frames even if the ball disappears. It ranks tracks by visibility, possession and overhead motion. Ambiguous matches can leave gaps. Crossings, passes and multiple balls can still cause a switch. Review the selected frames before drawing conclusions.
 
@@ -72,7 +74,7 @@ The analysis requires at least seven frames spanning 180–1800 ms, no gap above
 
 Clips and markers clear on quit. Named profiles persist in Application Support under `ARC-ShotStudio/profiles-v1.json`. This file contains the profile name, type, camera position, hand, content IDs and numeric readings with sampling and marker metadata. It contains no video, images or source paths. **Library** can delete an entire profile. Use clips you have permission to use. No videos are uploaded for inference.
 
-**Assisted estimates** appear when a timing marker relies on supplemental ball tracking. Check the frame on the timeline and tap **Mark here** to confirm or correct it. Until then, directly affected readings are descriptive only. An unconfirmed assisted release also disables movement sequence analysis and pace adjustment.
+**Assisted estimates** appear when a timing marker relies on supplemental ball tracking. Check the frame on the timeline and tap **Mark here** to confirm or correct it. If release is missing or an assisted marker is unconfirmed, automatic readings are descriptive only. ARC also pauses movement sequence analysis and pace adjustment until the timing is reviewed.
 
 ## Validation
 
@@ -97,9 +99,11 @@ The first command tests the free throw, jump shot and a crop of the same free th
 
 ### Frozen video evaluation
 
-Run `python3 scripts/holdout.py --check` with Python 3.9+, FFmpeg and the model installed. This verifies the source files, recreates eight clips, runs the Swift pipeline, and writes per-event and per-shot results under `.build/v07`. See the [0.7 findings and sources](Tests/Holdout/README.md). Version 0.8 recovered three assisted releases in this development set. One free throw and one mid-range shot still have no release estimate. Wrist navigation is excluded from scoring. After preparing both sets of samples, rebuild with `ARC_TEST_CLIPS=1 ./scripts/mac.sh` to include a three-point example in the local Mac preview.
+Run `python3 scripts/holdout.py --check` with Python 3.9+, FFmpeg and the model installed. This verifies the source files, recreates eight clips, runs the Swift pipeline, and writes per-event and per-shot results under `.build/v07`. See the [0.7 findings and sources](Tests/Holdout/README.md). Version 0.9 detected 6/6 releases in this development set, including the previously missed side-view free throw and mid-range shot. Wrist navigation is excluded from scoring. After preparing both sets of samples, rebuild with `ARC_TEST_CLIPS=1 ./scripts/mac.sh` to include a three-point example in the local Mac preview.
 
 Run `python3 scripts/solo-test.py --check` for four solo attempts, each tested with two framings. [0.8 measurements, source credits and training instructions](Tests/Training/README.md) detail the remaining errors and which clips were used for tuning. Both evaluation scripts support `--offline` after the first download. Run `python3 -B -m unittest discover -s Tests/Holdout -v` to check scoring and regression detection without video decoding.
+
+Run `python3 scripts/holdout.py --dataset 0.9 --check` for nine more clips from six distinct source files. In the [0.9 evaluation](Tests/Validation/README.md), both 0.8 and 0.9 detected only one of five labeled releases. None of the five labeled lifts were within two frames. A passing regression check preserves prior results alongside these known misses.
 
 ### Evaluating independently labeled clips
 

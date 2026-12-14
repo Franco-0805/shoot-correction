@@ -122,18 +122,29 @@ extension Basketball {
 
     // Search near hands and the upward flight corridor. All boxes come from
     // observed image pixels. No synthetic points are returned to the tracker.
-    func candidates(for frame: Sample, torso: Double, before: Basketball?, after: Basketball?) -> [Ball] {
+    func candidates(for frame: Sample, torso: Double, before: Basketball?, after: Basketball?,
+                    sideAnchor: CGPoint?) -> [Ball] {
         let aspect = frame.right.aspect
         let unit = torso * Double(height)
         let body = BodyCandidate(left: frame.left, right: frame.right)
-        guard let s = body.midpoint(.shoulder), unit >= 18 else { return [] }
+        guard let s = sideAnchor ?? body.midpoint(.shoulder), unit >= 18 else { return [] }
         let wrists = [frame.left,frame.right].compactMap { $0.points[.wrist] }
         let high = wrists.contains { $0.y < s.y } || wrists.isEmpty
         let anchors = wrists.isEmpty ? [s] : wrists
-        let left = Double(width) * anchors.map(\.x).min()! - (high ? 1.1 : 0.55)*unit
-        let right = Double(width) * anchors.map(\.x).max()! + (high ? 1.1 : 0.55)*unit
-        let top = Double(height) * anchors.map(\.y).min()! - (high ? 1.55 : 0.6)*unit
-        let bottom = Double(height) * anchors.map(\.y).max()! + (wrists.isEmpty ? 1.35 : 0.5)*unit
+        // The near arm can mask the far wrist in profile. Continue searching
+        // the area above the torso, without filling in any missing joints.
+        let left, right, top, bottom: Double
+        if sideAnchor != nil {
+            left = s.x*Double(width)-1.65*unit
+            right = s.x*Double(width)+1.65*unit
+            top = s.y*Double(height)-2.65*unit
+            bottom = s.y*Double(height)+1.30*unit
+        } else {
+            left = Double(width) * anchors.map(\.x).min()! - (high ? 1.1 : 0.55)*unit
+            right = Double(width) * anchors.map(\.x).max()! + (high ? 1.1 : 0.55)*unit
+            top = Double(height) * anchors.map(\.y).min()! - (high ? 1.55 : 0.6)*unit
+            bottom = Double(height) * anchors.map(\.y).max()! + (wrists.isEmpty ? 1.35 : 0.5)*unit
+        }
         var proposals = [Ball]()
         for scale in [0.16,0.20,0.245] {
             let radius = max(4, Int((scale*unit).rounded()))
@@ -164,11 +175,12 @@ extension Basketball {
         return selected
     }
 
-    static func supplement(_ frames: inout [Sample]) throws {
+    static func supplement(_ frames: inout [Sample], sideView: Bool) throws {
         let sizes = frames.compactMap { BodyCandidate(left: $0.left,right: $0.right).size }.sorted()
         guard sizes.count >= 5 else { return }
         let torso = sizes[sizes.count/2]
         var cache = [Int:Basketball]()
+        var previous: (time: Double, shoulder: CGPoint)?
         for i in frames.indices {
             try Task.checkCancellation()
             cache.removeValue(forKey: i-3)
@@ -183,7 +195,11 @@ extension Basketball {
             }
             let observed = frames[i].candidates
             let aspect = frames[i].right.aspect
-            let extra = image.candidates(for: frames[i],torso: torso, before: nearby(i-2), after: nearby(i+2)).filter { patch in
+            let body = BodyCandidate(left: frames[i].left, right: frames[i].right)
+            if let shoulder = body.midpoint(.shoulder) { previous = (frames[i].seconds, shoulder) }
+            let anchor = previous.flatMap { sideView && frames[i].seconds-$0.time <= 0.20 ? $0.shoulder : nil }
+            let extra = image.candidates(for: frames[i], torso: torso, before: nearby(i-2),
+                                         after: nearby(i+2), sideAnchor: anchor).filter { patch in
                 !observed.contains { $0.distance(to: patch.center,aspect: aspect) < 0.75*patch.radius }
             }
             frames[i].candidates += extra

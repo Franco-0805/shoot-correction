@@ -155,7 +155,10 @@ struct Review: View {
                     Text("Estimated from ankle height. Check toe contact manually, especially during heel rise.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                if assisted {
+                if assisted && clip.tracking.usedProfile {
+                    Text("Side view. The shooting wrist was unclear. Check the ball and both hands, then use Mark here to confirm or correct the estimate.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else if assisted {
                     Text("The first pass had limited ball evidence. Check the ball and wrist before comparing times. Use Mark here to confirm or move the marker.")
                         .font(.footnote).foregroundStyle(.secondary)
                 } else if moment == .release {

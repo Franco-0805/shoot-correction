@@ -1,4 +1,4 @@
-"""Rebuild and evaluate ARC's frozen 0.7 video set on macOS."""
+"""Rebuild and evaluate ARC's frozen video sets on macOS."""
 import argparse
 import hashlib
 import json
@@ -13,11 +13,16 @@ DATA = ROOT / "Tests/Holdout"
 CACHE = ROOT / ".build/v07"
 MANIFEST = DATA / "manifest.json"
 FROZEN = "afd007bb7b0aa9ee33ca0fad59148b6379a41aa440ee6719dbc8c8b5e29ba598"
+VALIDATION = ROOT / "Tests/Validation"
+VALIDATION_SHA = "06aa0f05a4530bc15c24068a04f106684d8aafc416288edee5ba862622726ab5"
 
 
-def validate(spec):
+def validate(spec, exclude_previous=False):
     development = (ROOT / "scripts/field-test.sh").read_text()
     seen, windows = set(), {}
+    if exclude_previous:
+        for earlier in (MANIFEST, ROOT / "Tests/Training/manifest.json"):
+            seen.update(src["sha256"] for src in json.loads(earlier.read_text())["sources"].values())
     for name, src in spec["sources"].items():
         digest = src["sha256"]
         if (not re.fullmatch("[a-z0-9-]+", name) or not re.fullmatch("[a-f0-9]{64}", digest)
@@ -97,10 +102,10 @@ def score(spec, predictions):
     return rows
 
 
-def report(spec, predictions):
+def report(spec, predictions, version="0.7"):
     rows = score(spec, predictions)
     cases = spec["cases"]
-    lines = ["# ARC · 0.7 video set", "",
+    lines = [f"# ARC · {version} video set", "",
              f"{len(cases)} clips · {sum(p['frames'] for p in predictions)} frames with Core ML · "
              f"±{spec['toleranceFrames']} frames at {spec['fps']} fps", "",
              "Misses stay in the timing denominator. Errors use detections only. Positive bias means late.",
@@ -109,8 +114,8 @@ def report(spec, predictions):
              "| --- | --- | ---: | ---: | ---: | ---: | ---: |"]
     def ratio(a, b):
         return f"{a}/{b}" if b else "—"
-    for group in dict.fromkeys(c["category"] for c in cases):
-        ids = [c["id"] for c in cases if c["category"] == group]
+    for group in [None, *dict.fromkeys(c["category"] for c in cases)]:
+        ids = [c["id"] for c in cases if group is None or c["category"] == group]
         for event in dict.fromkeys(event for _, event in rows):
             values = [rows[i, event] for i in ids if (i, event) in rows]
             if not values:
@@ -121,7 +126,7 @@ def report(spec, predictions):
             fp = statuses.count("false positive")
             mae = f"{mean(map(abs, errors)):.1f}" if errors else "—"
             bias = f"{mean(errors):.1f}" if errors else "—"
-            lines.append(f"| {group} | {event} | {ratio(len(errors), count)} | "
+            lines.append(f"| {group or 'Overall'} | {event} | {ratio(len(errors), count)} | "
                          f"{ratio(statuses.count('within'), count)} | {mae} | {bias} | "
                          f"{ratio(fp, fp+statuses.count('clear'))} |")
     lines.extend(["", "## Individual clips", "",
@@ -132,6 +137,14 @@ def report(spec, predictions):
             status, delta = rows[c["id"], event]
             error = "—" if delta is None else f"{delta:+.1f}"
             lines.append(f"| {c['id']} | {event} | {c['frames'].get(event, 'absent')} | {status} | {error} |")
+    if all("poseFrames" in p for p in predictions):
+        lines.extend(["", "## Tracking coverage", "",
+                      "Counts measure availability only. A missing pose can also prevent a false positive.", "",
+                      "| Clip | Frames | Selected pose | Shooting wrist | Ball track | Assisted markers |",
+                      "| --- | ---: | ---: | ---: | ---: | --- |"])
+        for p in predictions:
+            lines.append(f"| {p['file']} | {p['frames']} | {p['poseFrames']} | {p['wristCount']} | "
+                         f"{p['pathFrames']} | {', '.join(p['assisted']) or '—'} |")
     return "\n".join(lines) + "\n"
 
 
@@ -144,29 +157,34 @@ def regressions(old, new):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--dataset", choices=("0.7", "0.9"), default="0.7")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--prepare-only", action="store_true")
-    mode.add_argument("--check", action="store_true", help="Fail on regression from the 0.7 or 0.8 replay")
+    mode.add_argument("--check", action="store_true", help="Fail on regression from any saved baseline")
     args = parser.parse_args()
     os.chdir(ROOT)
     os.environ["LC_ALL"] = "C"
-    if hashlib.sha256(MANIFEST.read_bytes()).hexdigest() != FROZEN:
+    fresh = args.dataset == "0.9"
+    folder = ROOT / ".build/v09" if fresh else CACHE
+    manifest = VALIDATION / "manifest.json" if fresh else MANIFEST
+    if hashlib.sha256(manifest.read_bytes()).hexdigest() != (VALIDATION_SHA if fresh else FROZEN):
         raise ValueError("Frozen labels changed. Start a separately versioned dataset.")
-    spec = json.loads(MANIFEST.read_text())
-    validate(spec)
-    labels = prepare(spec, args.offline)
+    spec = json.loads(manifest.read_text())
+    validate(spec, exclude_previous=fresh)
+    labels = prepare(spec, args.offline, folder)
     if args.prepare_only:
         return
-    result = CACHE / "predictions.json"
+    result = folder / "predictions.json"
     subprocess.run(["scripts/model.sh", "--check"], check=True)
     subprocess.run(["scripts/mac.sh", "test", "--benchmark", labels, result], check=True)
     predictions = json.loads(result.read_text())
-    output = CACHE / "Results.md"
-    output.write_text(report(spec, predictions))
+    output = folder / "Results.md"
+    output.write_text(report(spec, predictions, args.dataset))
     print(output.read_text().split("## Individual")[0], output)
     if args.check:
         current = score(spec, predictions)
-        references = [DATA / "replay.json", ROOT / "Tests/Training/regression.json"]
+        references = ([VALIDATION / "previous.json", VALIDATION / "initial.json"] if fresh else
+                      [DATA / "replay.json", ROOT / "Tests/Training/regression.json", VALIDATION / "regression.json"])
         failures = {key for path in references
                     for key in regressions(score(spec, json.loads(path.read_text())), current)}
         if failures:

@@ -1,0 +1,171 @@
+{
+  "fps": 30,
+  "toleranceFrames": 2,
+  "sources": {
+    "ft2": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/8/83/Kobe_Bryant.ogv",
+      "sha256": "c94d8317735566678ad50e9d143ec156adcf4740c8d163b8571e6d50bb929d90"
+    },
+    "pass": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/2/2d/Basketpass.webm",
+      "sha256": "a5d909156fef2abcf08428aaea2f15a234d9d7ac9aadd81f57a01e2b7dc2b1eb"
+    },
+    "usa": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/1/13/2012_Team_USA_basketball_practice.ogv",
+      "sha256": "7d121ec1f178dffb08adf3ed175ca105b9a39213c5e6dbb1550bef9ad9a1195f"
+    },
+    "fr5": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/3/3f/Ain_Star_Game_2019_-_ASVEL_-_%C3%89lan_sportif_chalonnais_-_5.webm",
+      "sha256": "47b9148cf41878d0e32b1e9cdbbcb876e1cb2d423accca132779a0e2514b54f0"
+    },
+    "6": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/1/10/Basketball-Shot-Types-and-Shot-Success-in-Different-Levels-of-Competitive-Basketball-pone.0128885.s006.ogv",
+      "sha256": "35559c3de4d135e2fa2cb9abd14b9685b5266d74789ee3cb65486bd2a2ad84ca"
+    },
+    "8": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/8/8a/Basketball-Shot-Types-and-Shot-Success-in-Different-Levels-of-Competitive-Basketball-pone.0128885.s008.ogv",
+      "sha256": "b4f30d01be745ba92a417cd17b450975e1653d3d18e4533425ff33f52609c18b"
+    }
+  },
+  "cases": [
+    {
+      "id": "side-finish",
+      "source": "6",
+      "start": 27,
+      "end": 93,
+      "crop": "1150:1080:338:0",
+      "category": "Solo",
+      "view": "Left",
+      "hand": "Right",
+      "frames": {
+        "Ball lift": 27,
+        "Release": 40,
+        "Takeoff": 36,
+        "Landing": 50
+      },
+      "absent": []
+    },
+    {
+      "id": "running-finish",
+      "source": "8",
+      "start": 42,
+      "end": 102,
+      "crop": "1050:1080:418:0",
+      "category": "Solo",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {
+        "Ball lift": 24,
+        "Release": 36,
+        "Takeoff": 32
+      },
+      "absent": []
+    },
+    {
+      "id": "two-balls",
+      "source": "ft2",
+      "start": 0,
+      "end": 57,
+      "crop": "300:480:200:0",
+      "category": "Free throw",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {
+        "Ball lift": 12,
+        "Release": 33
+      },
+      "absent": [
+        "Takeoff",
+        "Landing"
+      ]
+    },
+    {
+      "id": "catch",
+      "source": "fr5",
+      "start": 148,
+      "end": 207,
+      "crop": "510:860:264:80",
+      "category": "Warmup",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {
+        "Ball lift": 31,
+        "Release": 37
+      },
+      "absent": []
+    },
+    {
+      "id": "screened",
+      "source": "fr5",
+      "start": 212,
+      "end": 270,
+      "crop": "588:938:776:28",
+      "category": "Warmup",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {
+        "Release": 35
+      },
+      "absent": []
+    },
+    {
+      "id": "truncated",
+      "source": "usa",
+      "start": 345,
+      "end": 412,
+      "crop": "906:720:96:0",
+      "category": "Cropped",
+      "view": "Back",
+      "hand": "Left",
+      "frames": {
+        "Ball lift": 38
+      },
+      "absent": []
+    },
+    {
+      "id": "drive-only",
+      "source": "usa",
+      "start": 775,
+      "end": 828,
+      "crop": "1070:720:138:0",
+      "category": "No shot",
+      "view": "Left",
+      "hand": "Right",
+      "frames": {},
+      "absent": [
+        "Ball lift",
+        "Release"
+      ]
+    },
+    {
+      "id": "bring-up",
+      "source": "pass",
+      "start": 41,
+      "end": 96,
+      "crop": "890:648:390:72",
+      "category": "No shot",
+      "view": "Left",
+      "hand": "Right",
+      "frames": {},
+      "absent": [
+        "Ball lift",
+        "Release"
+      ]
+    },
+    {
+      "id": "overhead-pass",
+      "source": "pass",
+      "start": 96,
+      "end": 144,
+      "crop": "864:644:378:76",
+      "category": "No shot",
+      "view": "Left",
+      "hand": "Right",
+      "frames": {},
+      "absent": [
+        "Ball lift",
+        "Release"
+      ]
+    }
+  ]
+}

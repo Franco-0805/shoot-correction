@@ -92,6 +92,14 @@ struct Reading: Codable {
     var assisted: Bool? = nil
 }
 
+extension Clip {
+    // A lift with no release can also be a pass. Derived landmarks may
+    // depend on the same uncertain anchor even if both endpoints look stable.
+    var needsTimingReview: Bool {
+        marks[.release] == nil || !automatic.isDisjoint(with: tracking.assisted)
+    }
+}
+
 struct ShotSummary: Codable, Identifiable {
     let id: UUID
     let hand: Hand
@@ -106,8 +114,8 @@ struct ShotSummary: Codable, Identifiable {
         self.hand = hand
         self.view = view
         self.type = type
-        let pending = clip.automatic.intersection(clip.tracking.assisted)
-        coordination = pending.contains(.release) ? nil : Coordination(clip, hand: hand, view: view)
+        let pending = clip.needsTimingReview ? clip.automatic : []
+        coordination = clip.needsTimingReview ? nil : Coordination(clip, hand: hand, view: view)
         readings = Metric.allCases.compactMap { metric in
             guard view != .hands, let i = clip.marks[metric.event] else { return nil }
             let auto = clip.automatic.contains(metric.event)
@@ -124,7 +132,7 @@ struct ShotSummary: Codable, Identifiable {
                 let radius = gaps.reduce(0.0) { $0 + ($1.max() ?? 0)/2 }
                 let supported = gaps.allSatisfy { $0.count == 2 } && largest <= 100.001
                 var cycle: Double?
-                if metric != .apexOffset, !pending.contains(.release),
+                if metric != .apexOffset, !clip.needsTimingReview,
                    let down = clip.marks[.down], let release = clip.marks[.release],
                    let duration = clip.milliseconds(from: .down, to: .release),
                    duration >= 250, down > 0, release+1 < clip.frames.count,

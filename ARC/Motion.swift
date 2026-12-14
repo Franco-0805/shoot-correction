@@ -99,6 +99,7 @@ struct Sample: Sendable {
 struct Clip: Sendable {
     let id: UUID
     let frames: [Sample]
+    var sideView = false
     var index = 0
     var marks: [Moment: Int] = [:]
     private(set) var tracking = Tracking()
@@ -116,7 +117,7 @@ struct Clip: Sendable {
     mutating func track(hand: Hand) {
         for event in automatic { marks[event] = nil }
         automatic.removeAll()
-        tracking = Tracking.analyze(frames, hand: hand)
+        tracking = Tracking.analyze(frames, hand: hand, sideView: sideView)
         for event in [Moment.lift, .release] + Moment.allCases.filter({ $0 != .lift && $0 != .release }) where marks[event] == nil && !dismissed.contains(event) {
             restore(event)
         }

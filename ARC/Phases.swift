@@ -152,8 +152,13 @@ struct PhaseDetector {
         }
         guard let off = window(release,0.55,0.12).first(where: { i in
             guard i > drive, i+2 < frames.count, let before = clearance(i-1), before <= 0.10,
-                  near(i-1,i), near(i,i+1), near(i+1,i+2) else { return false }
-            return (i...i+2).allSatisfy { (clearance($0) ?? 0) > 0.10 }
+                  near(i-1,i), (clearance(i) ?? 0) > 0.10 else { return false }
+            // A single missing pair of ankles after takeoff is tolerable.
+            // Require three observed airborne pairs, including the transition.
+            let observed = window(i,0,0.18).filter { clearance($0) != nil }.prefix(3)
+            guard observed.count == 3, let last = observed.last, last-i <= 3,
+                  zip(observed, observed.dropFirst()).allSatisfy({ near($0,$1) }) else { return false }
+            return observed.allSatisfy { (clearance($0) ?? 0) > 0.10 }
         }) else { return }
         marks[.takeoff] = off
         let flight = window(off,0,0.95)
@@ -255,6 +260,105 @@ extension PhaseDetector {
                   bottom-high > 0.45*unit,
                   after.contains(where: { prior.y-(pose($0).points[.wrist]?.y ?? prior.y) > 0.45*unit }) else { continue }
             return i
+        }
+        return nil
+    }
+}
+
+extension PhaseDetector {
+    /// A side view can hide the shooting wrist behind the guide hand. Either
+    /// visible wrist may support possession. Never substitute it in joint angles.
+    func profileShot() -> (lift: Int?, release: Int, confirmed: Int)? {
+        let aspect = frames.first?.right.aspect ?? 1
+        func body(_ i: Int) -> BodyCandidate {
+            BodyCandidate(left: frames[i].left, right: frames[i].right)
+        }
+        func gap(_ i: Int, _ ball: Ball) -> Double? {
+            [frames[i].left,frames[i].right].compactMap {
+                $0.points[.wrist].map { ball.distance(to: $0, aspect: aspect) }
+            }.min()
+        }
+        let indices = path.keys.sorted()
+        guard indices.count >= 8 else { return nil }
+        for n in 6..<(indices.count-1) {
+            let a = indices[n-1], b = indices[n], c = indices[n+1]
+            guard time(c)-time(a) < 0.115, near(a,b), near(b,c),
+                  let prior = path[a], let ball = path[b], let next = path[c],
+                  let shoulder = body(b).midpoint(.shoulder) ?? body(a).midpoint(.shoulder) else { continue }
+            let lead = window(b,0.42,0).filter { $0 < b }
+            let sizes = lead.compactMap { body($0).size }.sorted()
+            guard sizes.count >= 5 else { continue }
+            let unit = sizes[sizes.count/2]
+            let radii = [prior.radius,ball.radius,next.radius].sorted()
+            let radius = radii[1]
+            guard radii[0] >= 0.1*unit, radii[2] <= 0.34*unit, radii[2] <= 1.75*radii[0],
+                  shoulder.y-ball.center.y > 1.1*unit,
+                  ball.distance(to: shoulder, aspect: aspect) > 1.26*unit,
+                  next.distance(to: shoulder, aspect: aspect) > 1.52*unit,
+                  let separation = gap(b,ball), separation > 2.5*radius else { continue }
+            let rise = prior.center.y-ball.center.y, further = ball.center.y-next.center.y
+            let dx = (ball.center.x-prior.center.x)*aspect
+            let dx2 = (next.center.x-ball.center.x)*aspect
+            let speed = hypot(dx,rise), speed2 = hypot(dx2,further)
+            guard rise > 0.5*radius, further > 0.5*radius, rise+further > 0.41*unit,
+                  (dx*dx2+rise*further) > 0.65*speed*speed2,
+                  rise+further > 0.5*(speed+speed2),
+                  gap(c,next).map({ $0 > separation+0.20*radius }) ?? true else { continue }
+            // Reject a high fake, a disconnected background object or a catch.
+            let recent = lead.filter { i in
+                guard let p = path[i], let d = gap(i,p) else { return false }
+                return d < 2.65*p.radius
+            }
+            let returning = window(b,0,0.16).contains { i in
+                guard i > c, let p = path[i], let d = gap(i,p) else { return false }
+                return d < 2.5*p.radius && p.center.y < shoulder.y
+            }
+            // The guide wrist may fall behind the ball before the far hand
+            // releases it. Require a high wrist visible in both adjacent
+            // frames and growing separation from that same wrist.
+            let highWrist = Hand.allCases.contains { side in
+                guard let start = frames[a].pose(side).points[.wrist],
+                      let end = frames[b].pose(side).points[.wrist],
+                      shoulder.y-end.y > 0.40*unit else { return false }
+                let gapBefore = prior.distance(to: start, aspect: aspect)
+                return gapBefore < 3.25*radius && separation-gapBefore > 0.4*radius
+            }
+            guard !returning, highWrist, recent.count >= 3, let last = recent.last,
+                  time(b)-time(last) <= 0.26,
+                  recent.contains(where: { (path[$0]?.center.y ?? 0)-ball.center.y > 0.65*unit }) else { continue }
+            let climb = indices.prefix(n).filter { time(b)-time($0) <= 0.36 }
+            guard climb.count >= 6,
+                  zip(climb,climb.dropFirst()).allSatisfy({ i,j in
+                      near(i,j) && path[j]!.center.y-path[i]!.center.y < 0.18*unit
+                  }) else { continue }
+
+            // Work back to the last low hold. Require wrist support there and
+            // a sustained rise. Release can stand on its own when lift is hidden.
+            let held = indices.prefix(n).filter { i in
+                let dt = time(b)-time(i)
+                guard (0.15...0.85).contains(dt), let p = path[i], let d = gap(i,p),
+                      let s = body(i).midpoint(.shoulder) else { return false }
+                return d < 2.6*p.radius && p.center.y >= s.y-0.2*unit
+            }
+            var lift: Int?
+            if let low = held.max(by: { path[$0]!.center.y < path[$1]!.center.y }) {
+                let base = path[low]!.center.y
+                // A set shot can start slowly. End the search at a higher
+                // observed hold, rather than requiring a fixed lifting speed.
+                let rising = indices.filter { $0 > low && $0 < b && time($0)-time(low) <= 0.45 }
+                if let end = rising.first(where: { i in
+                    guard let p = path[i], let d = gap(i,p) else { return false }
+                    return base-p.center.y > 0.5*unit && d < 2.65*p.radius
+                }) {
+                    let ascent = rising.prefix { $0 <= end }
+                    if ascent.count >= 3,
+                       zip([low] + ascent, ascent).allSatisfy({ near($0,$1) }),
+                       ascent.allSatisfy({ path[$0]!.center.y <= base+0.18*unit }) {
+                        lift = ascent.first { base-path[$0]!.center.y >= 0.12*unit }
+                    }
+                }
+            }
+            return (lift,b,c)
         }
         return nil
     }

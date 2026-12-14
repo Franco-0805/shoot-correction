@@ -40,7 +40,55 @@ extension Checks {
         return result
     }
 
+    static func sideViewChecks() {
+        // Side-on shot with only the guide wrist visible. No shooting arm
+        // joint or joint angle can be derived from that wrist.
+        let heights = [0.67,0.67,0.67,0.67,0.66,0.64,0.59,0.55,0.51,0.47,
+                       0.43,0.41,0.39,0.37,0.35,0.325,0.285,0.23]
+        let shot = heights.enumerated().map { i, y -> Sample in
+            let obscured = Pose(points: [.hip: CGPoint(x: 0.5,y: 0.75),
+                                         .shoulder: CGPoint(x: 0.5,y: 0.55)], aspect: 1)
+            var guide = obscured
+            guide.points[.wrist] = CGPoint(x: 0.5,y: max(0.385,y+0.04))
+            let ball = Ball(center: CGPoint(x: 0.5,y: y), radius: 0.035, quality: 1.6, source: .patch)
+            return Sample(seconds: Double(i)/30, jpeg: Data(), right: obscured, left: guide, candidates: [ball])
+        }
+        func release(_ frames: [Sample]) -> Int? {
+            let path = Dictionary(uniqueKeysWithValues: frames.indices.compactMap { i in
+                frames[i].candidates.first.map { (i,$0) }
+            })
+            return PhaseDetector(frames: frames, hand: .right, path: path).profileShot()?.release
+        }
+        precondition(release(shot) == 16)
+        let profile = Tracking.analyze(shot, hand: .right, sideView: true)
+        precondition(profile.usedProfile && profile.assisted.contains(.release))
+        precondition(profile.suggestions[.release] == 16 && profile.suggestions[.lift] != nil)
+        precondition(Tracking.analyze(shot, hand: .right).suggestions[.release] == nil)
+        precondition(release(Array(shot.dropLast())) == nil)
+        var swap = shot
+        swap[16].right.points[.wrist] = swap[16].left.points.removeValue(forKey: .wrist)
+        precondition(release(swap) == nil)
+        var missing = shot
+        for i in 5...14 { missing[i].left.points[.wrist] = nil }
+        precondition(release(missing) == nil)
+        var horizontal = shot
+        horizontal[17].candidates[0] = Ball(center: CGPoint(x: 0.62,y: 0.28),
+                                           radius: 0.035, quality: 1.6, source: .patch)
+        precondition(release(horizontal) == nil)
+        var lost = shot
+        lost[13].candidates = []
+        lost[14].candidates = []
+        precondition(release(lost) == nil)
+        var feet = jumpShot()
+        feet[21].right.points[.ankle] = nil
+        precondition(Tracking.analyze(feet, hand: .right).suggestions[.takeoff] == 20)
+        feet[22].right.points[.ankle] = nil
+        precondition(Tracking.analyze(feet, hand: .right).suggestions[.takeoff] == nil)
+        print("PASS · profile timing, hand swaps, missing possession, horizontal passes and short ankle gaps")
+    }
+
     static func phases() {
+        sideViewChecks()
         let detection = SportsBall.ball(box: CGRect(x: 0.2,y: 0.5,width: 0.2,height: 0.15),score: 0.8,aspect: 0.75)!
         let orange = Ball(center: CGPoint(x: 0.3,y: 0.425),radius: 0.075,quality: 0.9)
         let fused = SportsBall.fuse(color: [orange],learned: [detection,detection],aspect: 0.75)
@@ -65,6 +113,17 @@ extension Checks {
             clip.track(hand: hand)
             precondition(clip.marks[.lift] == 9 && clip.marks[.release] == 27 && clip.marks[.follow] == nil)
         }
+        var partial = Clip(frames: jumpShot())
+        partial.track(hand: .right)
+        partial.clear(.release)
+        let incomplete = ShotSummary(partial, hand: .right, view: .right, type: .threePoint)
+        precondition(incomplete.reading(.liftOffset) != nil && incomplete.coordination == nil)
+        precondition(incomplete.readings.allSatisfy { $0.sensitivity == nil && $0.cycleMS == nil })
+        precondition(partial.restore(.release))
+        let complete = ShotSummary(partial, hand: .right, view: .right, type: .threePoint)
+        precondition(complete.reading(.liftOffset)?.sensitivity != nil)
+        precondition(Finding(incomplete.reading(.liftOffset)!, against: [complete], history: [])?.evidence == .uncertain)
+        print("PASS · missing release blocks automatic coaching until restored")
         var gap = jumpShot()
         for i in 13...14 { gap[i].candidates = [] }
         let observed = Tracking.analyze(gap, hand: .right).path
@@ -81,6 +140,7 @@ extension Checks {
         let unconfirmed = ShotSummary(estimate, hand: .right, view: .right, type: .threePoint)
         let timing = unconfirmed.reading(.liftDuration)!
         precondition(timing.assisted == true && timing.sensitivity == nil && unconfirmed.coordination == nil)
+        precondition(unconfirmed.readings.allSatisfy { $0.sensitivity == nil })
         for event in [Moment.lift, .release] {
             estimate.index = estimate.marks[event]!
             precondition(estimate.mark(event))

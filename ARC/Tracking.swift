@@ -133,6 +133,7 @@ struct Tracking: Sendable {
     var path: [Int:Ball] = [:]
     var suggestions: [Moment:Int] = [:]
     var assisted = Set<Moment>()
+    var usedProfile = false
 
     private struct Node {
         let i: Int
@@ -147,7 +148,7 @@ struct Tracking: Sendable {
 
     // Keep the best predecessor of every candidate. A persistent static object
     // cannot win just because it was visible longer than the shot.
-    static func analyze(_ frames: [Sample], hand: Hand) -> Tracking {
+    static func analyze(_ frames: [Sample], hand: Hand, sideView: Bool = false) -> Tracking {
         guard let aspect = frames.first?.right.aspect else { return Tracking() }
         var nodes = [Node]()
         var winner: Int?
@@ -221,6 +222,12 @@ struct Tracking: Sendable {
             }
             if let release = anchors[.release], let gather = detector.gather(before: release) {
                 anchors[.lift] = gather
+            }
+            if sideView, anchors[.release] == nil, let shot = detector.profileShot() {
+                anchors[.lift] = shot.lift
+                anchors[.release] = shot.release
+                result.path = result.path.filter { $0.key <= shot.confirmed }
+                result.usedProfile = true
             }
             result.assisted = Set(anchors.keys)
             if anchors.isEmpty {

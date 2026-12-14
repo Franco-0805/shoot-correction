@@ -1,6 +1,7 @@
+import hashlib
 import json
 import unittest
-from scripts.holdout import DATA, MANIFEST, regressions, score, validate
+from scripts.holdout import DATA, MANIFEST, VALIDATION, VALIDATION_SHA, regressions, score, validate
 
 
 class HoldoutTests(unittest.TestCase):
@@ -67,3 +68,37 @@ class HoldoutTests(unittest.TestCase):
             rows = score(spec, subset)
             self.assertEqual(rows['layup'+suffix, 'Ball lift'][0], lift)
             self.assertTrue(all(rows[c['id'], 'Release'][0] == 'within' for c in spec['cases']))
+
+    def test_frozen_sources_are_separate(self):
+        path = VALIDATION / 'manifest.json'
+        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), VALIDATION_SHA)
+        new = json.loads(path.read_text())
+        validate(new, exclude_previous=True)
+        for prior in [self.spec, json.loads((DATA.parent / 'Training/manifest.json').read_text())]:
+            reused = next(iter(prior['sources'].values()))
+            new['sources']['ft2'] = reused
+            with self.assertRaises(ValueError):
+                validate(new, exclude_previous=True)
+
+    def test_side_view_regression(self):
+        prior = score(self.spec, json.loads((DATA.parent / 'Training/regression.json').read_text()))
+        replay = json.loads((VALIDATION / 'regression.json').read_text())
+        current = score(self.spec, replay)
+        self.assertEqual(regressions(prior, current), [])
+        for name in ['free-a', 'mid-a']:
+            self.assertEqual(current[name, 'Release'][0], 'within')
+            self.assertEqual(current[name, 'Ball lift'][0], 'within')
+            row = next(p for p in replay if p['file'] == name+'.mp4')
+            self.assertTrue(row['usedProfile'])
+            self.assertIn('Release', row['assisted'])
+        self.assertIn(('mid-a', 'Takeoff'), regressions(current, prior))
+
+    def test_new_set_coverage_and_missing_labels(self):
+        spec = json.loads((VALIDATION / 'manifest.json').read_text())
+        predictions = json.loads((VALIDATION / 'initial.json').read_text())
+        rows = score(spec, predictions)
+        self.assertNotIn(('truncated', 'Release'), rows)
+        self.assertNotIn(('screened', 'Ball lift'), rows)
+        self.assertEqual(sum(p['frames'] for p in predictions), 523)
+        self.assertEqual(sum(e == 'Release' and s in ('within','miss','outside')
+                             for (_, e), (s, _) in rows.items()), 5)

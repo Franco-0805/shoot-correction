@@ -47,6 +47,7 @@ enum Benchmark {
         let timesMS: [String:Double]
         let wristFrames: [Int]?
         let assisted: [String]
+        let usedProfile: Bool
         let poseFrames: Int
         let wristCount: Int
         let pathFrames: Int
@@ -109,6 +110,7 @@ enum Benchmark {
             predictions.append(Prediction(file: source.lastPathComponent, frames: clip.frames.count,
                                           modelFrames: coverage, timesMS: times, wristFrames: review,
                                           assisted: clip.automatic.intersection(clip.tracking.assisted).map(\.rawValue).sorted(),
+                                          usedProfile: clip.tracking.usedProfile,
                                           poseFrames: clip.frames.filter { !$0.pose(c.hand).points.isEmpty }.count,
                                           wristCount: clip.frames.filter { $0.pose(c.hand).points[.wrist] != nil }.count,
                                           pathFrames: clip.tracking.path.count))

@@ -81,11 +81,12 @@ enum Video {
                 first.suggestions[.release].map { result[$0].seconds - result[lift].seconds }
             }
             if (span ?? 0) < 0.25 {
-                try Basketball.supplement(&result)
+                try Basketball.supplement(&result, sideView: view.isSide)
             }
         }
         var clip = Clip(frames: result, id: contentID(result))
         if view != .hands {
+            clip.sideView = view.isSide
             clip.track(hand: hand)
             for side in Hand.allCases {
                 clip.wristReviews[side] = WristReview.find(in: observations, hand: side)
@@ -136,7 +137,6 @@ enum Video {
                       candidates: candidates, ranModel: learned != nil, people: people, poseFailed: poseFailed)
     }
 }
-
 
 #if (targetEnvironment(simulator) && DEBUG) || ARC_TESTS
 // Raw Vision observations for testing on simulator runtimes where Vision

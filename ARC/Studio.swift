@@ -100,6 +100,10 @@ struct Studio: View {
                         }.foregroundStyle(Palette.rust)
                     } else {
                         Intro(reference: reference)
+                        if view != .hands {
+                            Text("Auto tracking · Use an orange ball, a steady camera and one player. Keep the first few frames of flight visible.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                         Button { showPhotos = true } label: {
                             ActionLabel(title: "Choose from Photos", icon: "photo.on.rectangle")
                         }
@@ -127,6 +131,8 @@ struct Studio: View {
             do { start(url: try result.get()) } catch { self.error = error.localizedDescription }
         }
         .photosPicker(isPresented: $showPhotos, selection: $photo, matching: .videos)
+        .onChange(of: hand) { _, newHand in retrack(reference: false, using: newHand) }
+        .onChange(of: modelHand) { _, newHand in retrack(reference: true, using: newHand) }
         .onChange(of: photo) { _, item in
             if let item { start(item: item); photo = nil }
         }
@@ -173,6 +179,12 @@ struct Studio: View {
         }
     }
 
+    private func retrack(reference: Bool, using hand: Hand) {
+        for key in Array(clips.keys) where key.reference == reference && key.view != .hands {
+            clips[key]?.track(hand: hand)
+        }
+    }
+
     @MainActor private func start(url: URL? = nil, item: PhotosPickerItem? = nil) {
         guard progress == nil else { return }
         let destination = slot
@@ -186,11 +198,12 @@ struct Studio: View {
                 guard let src = url ?? copy?.url else { throw ImportFailure.invalid }
                 let scoped = src.startAccessingSecurityScopedResource()
                 defer { if scoped { src.stopAccessingSecurityScopedResource() } }
-                let clip = try await Video.analyze(src, view: destination.view) { fraction in
+                let clip = try await Video.analyze(src, view: destination.view, hand: destination.reference ? modelHand : hand) { fraction in
                     await MainActor.run { progress = fraction }
                 }
                 try Task.checkCancellation()
                 clips[destination] = clip
+                moment = clip.marks[.lift] != nil ? .lift : (clip.marks[.release] != nil ? .release : .lift)
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
     }

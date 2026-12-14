@@ -24,6 +24,9 @@ struct Checks {
         precondition(clip.mark(.lift))
         precondition(clip.milliseconds(from: .dip, to: .lift) == 145)
         precondition(clip.milliseconds(from: .lift, to: .release) == 246)
+        precondition(clip.sampleIndex(around: .lift, offsetMS: -140) == 1)
+        precondition(clip.sampleIndex(around: .lift, offsetMS: 100) == nil)
+        precondition(clip.sampleIndex(around: .release, offsetMS: 50) == nil)
         print("PASS · geometry, missing joints, marker order and signed offsets")
 
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mov")
@@ -34,14 +37,96 @@ struct Checks {
         precondition(imported.frames.allSatisfy { !$0.jpeg.isEmpty && $0.right.knee == nil && $0.left.elbow == nil })
         precondition(imported.current.right.aspect == 0.75)
         precondition(zip(imported.frames,imported.frames.dropFirst()).allSatisfy { $0.seconds < $1.seconds })
+        precondition(imported.tracking.path.isEmpty && imported.marks.isEmpty)
         print("PASS · rotated 1s MOV, \(imported.frames.count) samples, monotone timestamps, no angles on blank frames")
+        let moving = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mov")
+        defer { try? FileManager.default.removeItem(at: moving) }
+        try await makeMovie(moving, moving: true)
+        let tracked = try await Video.analyze(moving, view: .right) { _ in }
+        try checkTracking(tracked)
         do {
             _ = try await Video.analyze(url.deletingLastPathComponent().appendingPathComponent("ARC-nonexistent.mov"), view: .front) { _ in }
             fatalError("Missing movie accepted")
         } catch { print("PASS · missing movie rejected") }
     }
 
-    static func makeMovie(_ url: URL) async throws {
+    // Frame 6 is the bottom of the dip. Frame 7 moves upward.
+    // Frame 20 is the first separated frame. No image of a person is used.
+    static func position(_ i: Int) -> (x: Int, y: Int) {
+        let held = min(i,19)
+        let flight = max(i-19,0)
+        let y = 196 + min(held,6)*4 - max(held-6,0)*9 - flight*15
+        return (96 + flight*13, y)
+    }
+
+    static func drawBall(_ buffer: CVPixelBuffer, x: Int, y: Int) {
+        // Input pixels rotate clockwise via the video track's preferred transform.
+        let pixels = CVPixelBufferGetBaseAddress(buffer)!.assumingMemoryBound(to: UInt8.self)
+        for dy in -13...13 {
+            for dx in -13...13 where dx*dx+dy*dy <= 169 && dx != 0 {
+                let row = 239-(x+dx), col = y+dy
+                guard (0..<240).contains(row), (0..<320).contains(col) else { continue }
+                let k = row*CVPixelBufferGetBytesPerRow(buffer)+col*4
+                pixels[k] = 32; pixels[k+1] = 94; pixels[k+2] = 211; pixels[k+3] = 255
+            }
+        }
+    }
+
+    static func checkTracking(_ tracked: Clip) throws {
+        let frames = tracked.frames
+        precondition(frames.count == 30)
+        // Only a moving ball and a static orange distractor. No wrist, no event.
+        precondition(tracked.marks.isEmpty)
+        for i in 1...23 {
+            if i == 12 { precondition(tracked.tracking.path[i] == nil); continue }
+            guard let ball = tracked.tracking.path[i] else { fatalError("Missing path at frame \(i)") }
+            let expected = position(i)
+            precondition(abs(ball.center.x*240-(Double(expected.x)+0.5)) < 2)
+            precondition(abs(ball.center.y*320-(Double(expected.y)+0.5)) < 2)
+        }
+        print("PASS · decoded moving ball with seam, stationary distractor, occlusion and absent wrists")
+
+        func samples(missing: Bool = false, follow: Bool = false) -> [Sample] {
+            frames.enumerated().map { i, f in
+                var pose = Pose(points: [:], aspect: 0.75)
+                let p = position(follow ? i : min(i,19))
+                if !missing || i < 20 {
+                    pose.points[.wrist] = CGPoint(x: Double(p.x)/240, y: Double(p.y+17)/320)
+                }
+                pose.points[.shoulder] = CGPoint(x: 0.4, y: 0.48)
+                pose.points[.hip] = CGPoint(x: 0.4, y: 0.77)
+                return Sample(seconds: f.seconds, jpeg: f.jpeg, right: pose, left: f.left, candidates: f.candidates)
+            }
+        }
+        let observations = samples()
+        var shot = Clip(frames: observations)
+        shot.track(hand: .right)
+        precondition(shot.marks[.lift] == 7 && shot.marks[.release] == 20, "Unexpected events \(shot.marks)")
+        precondition(shot.sampleIndex(around: .release, offsetMS: -100) == 17)
+        precondition(shot.sampleIndex(around: .lift, offsetMS: 100) == 10)
+        precondition(shot.milliseconds(from: .lift, to: .release) == 433)
+        precondition(shot.automatic == [.lift,.release])
+        precondition(Tracking.analyze(samples(missing: true), hand: .right).suggestions[.release] == nil)
+        precondition(Tracking.analyze(samples(follow: true), hand: .right).suggestions[.release] == nil)
+        precondition(Tracking.analyze(observations.map {
+            Sample(seconds: $0.seconds, jpeg: Data(), right: $0.left, left: $0.right, candidates: $0.candidates)
+        }, hand: .left).suggestions == shot.marks)
+        print("PASS · injected poses, left/right lift 7 & release 20, 433 ms, no false release on lost wrist or held ball")
+        shot.index = 9
+        precondition(shot.mark(.lift))
+        shot.track(hand: .left)
+        precondition(shot.marks == [.lift:9] && shot.automatic.isEmpty)
+        shot.track(hand: .right)
+        precondition(shot.marks == [.lift:9,.release:20])
+        shot.clear(.release)
+        shot.track(hand: .right)
+        precondition(shot.marks[.release] == nil)
+        precondition(shot.restore(.release) && shot.restore(.lift))
+        precondition(shot.automatic == [.lift,.release])
+        print("PASS · overrides, dismissal and restoring estimates across hand changes")
+    }
+
+    static func makeMovie(_ url: URL, moving: Bool = false) async throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.jpeg, AVVideoWidthKey: 320, AVVideoHeightKey: 240
@@ -64,6 +149,11 @@ struct Checks {
             guard let buffer = raw else { throw ImportFailure.invalid }
             CVPixelBufferLockBaseAddress(buffer, [])
             memset(CVPixelBufferGetBaseAddress(buffer)!, Int32(i*4), CVPixelBufferGetDataSize(buffer))
+            if moving {
+                let p = position(i)
+                if i != 12 { drawBall(buffer, x: p.x, y: p.y) }
+                drawBall(buffer, x: 192, y: 195)
+            }
             CVPixelBufferUnlockBaseAddress(buffer, [])
             guard adapter.append(buffer, withPresentationTime: CMTime(value: Int64(i), timescale: 30)) else { throw writer.error ?? ImportFailure.invalid }
         }

@@ -55,6 +55,7 @@ struct Sample: Sendable {
     let jpeg: Data
     let right: Pose
     let left: Pose
+    var candidates: [Ball] = []
     func pose(_ hand: Hand) -> Pose { hand == .right ? right : left }
 }
 
@@ -62,17 +63,65 @@ struct Clip: Sendable {
     let frames: [Sample]
     var index = 0
     var marks: [Moment: Int] = [:]
+    private(set) var tracking = Tracking()
+    private(set) var automatic: Set<Moment> = []
+    private var dismissed: Set<Moment> = []
     var current: Sample { frames[index] }
+
+    init(frames: [Sample]) { self.frames = frames }
+
+    mutating func track(hand: Hand) {
+        for event in automatic { marks[event] = nil }
+        automatic.removeAll()
+        tracking = Tracking.analyze(frames, hand: hand)
+        for event in [Moment.lift, .release] where marks[event] == nil && !dismissed.contains(event) {
+            restore(event)
+        }
+    }
+
+    mutating func clear(_ event: Moment) {
+        marks[event] = nil
+        automatic.remove(event)
+        dismissed.insert(event)
+    }
+
+    @discardableResult mutating func restore(_ event: Moment) -> Bool {
+        guard let i = tracking.suggestions[event], valid(event, at: i) else { return false }
+        marks[event] = i
+        automatic.insert(event)
+        dismissed.remove(event)
+        return true
+    }
+
+    // Compare at the same signed time from an event, even with dissimilar frame rates.
+    // Do not silently freeze at a clip boundary or jump across a long gap.
+    func sampleIndex(around event: Moment, offsetMS: Int) -> Int? {
+        guard let anchor = marks[event] else { return nil }
+        if offsetMS == 0 { return anchor }
+        let target = frames[anchor].seconds + Double(offsetMS)/1000
+        guard target >= frames[0].seconds-0.0001, target <= frames[frames.count-1].seconds+0.0001,
+              let i = frames.indices.min(by: {
+                  abs(frames[$0].seconds-target) < abs(frames[$1].seconds-target)
+              }), abs(frames[i].seconds-target) <= 0.05 else { return nil }
+        return i
+    }
 
     func milliseconds(from start: Moment, to end: Moment) -> Int? {
         guard let a = marks[start], let b = marks[end] else { return nil }
         return Int(((frames[b].seconds - frames[a].seconds) * 1000).rounded())
     }
 
-    mutating func mark(_ moment: Moment) -> Bool {
+    private func valid(_ moment: Moment, at index: Int) -> Bool {
         if moment == .release {
             if [.lift, .dip].contains(where: { index <= (marks[$0] ?? -1) }) { return false }
         } else if let end = marks[.release], index >= end { return false }
+        return true
+    }
+
+    mutating func mark(_ moment: Moment) -> Bool {
+        guard valid(moment, at: index) else { return false }
+        automatic.remove(moment)
+        dismissed.remove(moment)
         marks[moment] = index
         return true
     }

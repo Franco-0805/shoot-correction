@@ -5,6 +5,8 @@ struct Still: View {
     let frame: Sample
     let hand: Hand
     let skeleton: Bool
+    var ball: Ball? = nil
+    var trail: [Ball?] = []
 
     var body: some View {
         let pose = frame.pose(hand)
@@ -12,6 +14,29 @@ struct Still: View {
             if let source = CGImageSourceCreateWithData(frame.jpeg as CFData, nil),
                let image = CGImageSourceCreateImageAtIndex(source, 0, nil) {
                 Image(decorative: image, scale: 1).resizable()
+            }
+            if ball != nil || !trail.isEmpty {
+                Canvas { context, size in
+                    func location(_ ball: Ball) -> CGPoint {
+                        CGPoint(x: ball.center.x*size.width, y: ball.center.y*size.height)
+                    }
+                    var path = Path()
+                    var connected = false
+                    for hit in trail {
+                        guard let hit else { connected = false; continue }
+                        if connected { path.addLine(to: location(hit)) } else { path.move(to: location(hit)) }
+                        connected = true
+                    }
+                    context.stroke(path, with: .color(.black.opacity(0.5)), lineWidth: 4)
+                    context.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: 2, dash: [4,3]))
+                    if let ball {
+                        let p = location(ball)
+                        let r = ball.radius*size.height+3
+                        let ring = Path(ellipseIn: CGRect(x: p.x-r, y: p.y-r, width: 2*r, height: 2*r))
+                        context.stroke(ring, with: .color(.black.opacity(0.65)), lineWidth: 5)
+                        context.stroke(ring, with: .color(.white), lineWidth: 2)
+                    }
+                }
             }
             if skeleton {
                 Canvas { context, size in
@@ -51,13 +76,21 @@ struct Review: View {
     @State private var playing = false
     @State private var skeleton = true
     @State private var invalid = false
+    @State private var showBall = true
+
+    private var trail: [Ball?] {
+        guard showBall && !clip.tracking.path.isEmpty else { return [] }
+        return (max(0,clip.index-18)...clip.index).map { clip.tracking.path[$0] }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Still(frame: clip.current, hand: hand, skeleton: skeleton)
+            Still(frame: clip.current, hand: hand, skeleton: skeleton,
+                  ball: showBall ? clip.tracking.path[clip.index] : nil, trail: trail)
                 .frame(maxWidth: .infinity, maxHeight: 370)
             controls
             if angle != .hands {
+                trackingPanel
                 Toggle("Show tracked joints", isOn: $skeleton).toggleStyle(.switch)
                 if angle.isSide {
                     let pose = clip.current.pose(hand)
@@ -72,12 +105,26 @@ struct Review: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Text("Manual markers").font(.title3.bold())
+            Text("Shot events").font(.title3.bold())
             Picker("Event", selection: $moment) {
                 ForEach(Moment.allCases) { event in
                     Text(event.rawValue + (clip.marks[event] == nil ? "" : " ✓")).tag(event)
                 }
             }.pickerStyle(.segmented)
+            if clip.automatic.contains(moment) {
+                Label("Auto estimate · Check the frame", systemImage: "scope")
+                    .font(.subheadline.bold()).foregroundStyle(Palette.rust)
+                if moment == .release {
+                    Text("Estimated from the growing gap between ball and wrist. Fingertip contact can end earlier.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            } else if clip.tracking.suggestions[moment] != nil {
+                Button("Restore estimate") {
+                    playing = false
+                    invalid = !clip.restore(moment)
+                    if !invalid, let i = clip.marks[moment] { clip.index = i }
+                }.foregroundStyle(Palette.rust)
+            }
             Text(moment.instruction).font(.subheadline)
             HStack {
                 Button {
@@ -93,7 +140,7 @@ struct Review: View {
                         playing = false
                         clip.index = index
                     }.font(.footnote.monospacedDigit())
-                    Button { clip.marks[moment] = nil; invalid = false } label: {
+                    Button { clip.clear(moment); invalid = false } label: {
                         Image(systemName: "xmark.circle").padding(6)
                     }.accessibilityLabel("Clear marker")
                 }
@@ -117,6 +164,47 @@ struct Review: View {
                 clip.index += 1
             }
             playing = false
+        }
+    }
+
+    private var trackingPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if clip.tracking.path.isEmpty {
+                Label("No clear ball path", systemImage: "eye.slash")
+                Text("Check the shooting hand and use an orange ball against a contrasting background. Set times manually below.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else {
+                Toggle("Show ball path", isOn: $showBall).toggleStyle(.switch)
+                if showBall && clip.tracking.path[clip.index] == nil {
+                    Text("Ball not tracked in this frame.").font(.footnote)
+                }
+                HStack {
+                    ForEach([Moment.lift, .release]) { event in
+                        Button {
+                            playing = false
+                            moment = event
+                            if let i = clip.marks[event] { clip.index = i }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(event.rawValue).font(.subheadline.bold())
+                                if let i = clip.marks[event] {
+                                    Text(String(format: "%.3f s", clip.frames[i].seconds))
+                                        .font(.title3.monospacedDigit().bold())
+                                    Text(clip.automatic.contains(event) ? "Auto estimate" : "Manual").font(.caption)
+                                } else {
+                                    Text("Set manually").font(.callout)
+                                }
+                            }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(moment == event ? Palette.orange.opacity(0.17) : Palette.ink.opacity(0.06),
+                                            in: RoundedRectangle(cornerRadius: 14))
+                        }
+                    }
+                }
+                if clip.marks[.release] == nil && clip.tracking.suggestions[.release] == nil {
+                    Text("Couldn’t confirm sustained ball–wrist separation. Check the release manually.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
         }
     }
 
@@ -163,6 +251,7 @@ struct Comparison: View {
     let modelHand: Hand
     let angle: Viewpoint
     @State var moment: Moment
+    @State private var offsetMS = 0.0
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -180,13 +269,31 @@ struct Comparison: View {
                     column("My shot", mine, hand)
                     column("Reference", model, modelHand)
                 }
+                if mine.marks[moment] != nil && model.marks[moment] != nil {
+                    VStack(spacing: 9) {
+                        HStack {
+                            Text("Sync · " + moment.rawValue).font(.headline)
+                            Spacer()
+                            Button(offsetMS == 0 ? "At event" : signed(Int(offsetMS)) + " ↺") { offsetMS = 0 }
+                                .font(.subheadline.monospacedDigit().bold()).foregroundStyle(Palette.rust)
+                        }
+                        Slider(value: $offsetMS, in: -300...300, step: 10)
+                            .accessibilityLabel("Time relative to event in milliseconds")
+                        HStack {
+                            Text("300 ms before")
+                            Spacer()
+                            Text("300 ms after")
+                        }.font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 Text("Timing differences").font(.title2.bold())
                 timing("Lift relative to low point", .dip, .lift)
                 timing("Lift to release", .lift, .release)
-                Text("Difference = my time − reference time. Manual markers use sampled video, up to 20 frames/s. Small differences can be sampling error. Compare clips recorded at normal speed.")
+                Text("Difference = my time − reference time. Check automatic estimates before comparing. Video is sampled at up to 30 frames/s. Small differences can be sampling error. Compare clips recorded at normal speed.")
                     .font(.footnote).foregroundStyle(.secondary)
             }.padding(22)
         }.background(Palette.paper).foregroundStyle(Palette.ink).tint(Palette.rust)
+        .onChange(of: moment) { _, _ in offsetMS = 0 }
         #if os(macOS)
         .frame(width: 520, height: 670)
         #endif
@@ -195,13 +302,20 @@ struct Comparison: View {
     private func column(_ title: String, _ clip: Clip, _ side: Hand) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             Text(title).font(.headline)
-            if let i = clip.marks[moment] {
+            if let i = clip.sampleIndex(around: moment, offsetMS: Int(offsetMS)) {
                 let frame = clip.frames[i]
-                Still(frame: frame, hand: side, skeleton: angle != .hands)
+                Still(frame: frame, hand: side, skeleton: angle != .hands, ball: clip.tracking.path[i])
+                if let anchor = clip.marks[moment] {
+                    let delta = Int(((frame.seconds - clip.frames[anchor].seconds)*1000).rounded())
+                    Text(delta == 0 ? (clip.automatic.contains(moment) ? "Auto estimate" : "Manual") : signed(delta))
+                        .font(.caption.bold().monospacedDigit())
+                }
                 if angle.isSide {
                     Text("Elbow   " + degrees(frame.pose(side).elbow))
                     Text("Knee    " + degrees(frame.pose(side).knee))
                 }
+            } else if clip.marks[moment] != nil {
+                Text("No frame at this time.").font(.subheadline)
             } else { Text("Mark \(moment.rawValue.lowercased()) in this clip first.").font(.subheadline) }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -212,6 +326,10 @@ struct Comparison: View {
             if let x = mine.milliseconds(from: a, to: b), let y = model.milliseconds(from: a, to: b) {
                 Text(signed(x-y)).font(.title.bold()).foregroundStyle(Palette.rust)
                 Text("Mine \(x) ms   /   Reference \(y) ms").font(.caption)
+                if mine.automatic.contains(a) || mine.automatic.contains(b) ||
+                    model.automatic.contains(a) || model.automatic.contains(b) {
+                    Text("Includes auto estimates").font(.caption).foregroundStyle(.secondary)
+                }
             } else { Text("Mark both events in both clips.").font(.subheadline) }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
             .background(Palette.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))

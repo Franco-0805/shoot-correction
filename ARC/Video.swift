@@ -16,7 +16,7 @@ enum ImportFailure: LocalizedError {
 
 enum Video {
     // A regular time grid bounds work even for 4K slow motion. Retain actual timestamps.
-    static func analyze(_ url: URL, view: Viewpoint,
+    static func analyze(_ url: URL, view: Viewpoint, hand: Hand = .right,
                         progress: @Sendable (Double) async -> Void) async throws -> Clip {
         let asset = AVURLAsset(url: url)
         guard try await !asset.loadTracks(withMediaType: .video).isEmpty else { throw ImportFailure.invalid }
@@ -27,11 +27,11 @@ enum Video {
         generator.maximumSize = CGSize(width: 720, height: 720)
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
-        let count = Int(ceil(seconds * 20))
+        let count = Int(ceil(seconds * 30))
         var result: [Sample] = []
         for i in 0..<count {
             try Task.checkCancellation()
-            let time = CMTime(value: Int64(i), timescale: 20)
+            let time = CMTime(value: Int64(i), timescale: 30)
             if let (image, actual) = try? await generator.image(at: time),
                actual.seconds.isFinite, actual.seconds > (result.last?.seconds ?? -.infinity) {
                 if let sample = autoreleasepool(invoking: {
@@ -42,7 +42,12 @@ enum Video {
         }
         try Task.checkCancellation()
         guard result.count >= 3 else { throw ImportFailure.unreadable }
-        return Clip(frames: result)
+        var clip = Clip(frames: result)
+        if view != .hands {
+            clip.track(hand: hand)
+            clip.index = clip.marks[.lift] ?? clip.marks[.release] ?? clip.tracking.path.keys.min() ?? 0
+        }
+        return clip
     }
 
     static func sample(_ image: CGImage, seconds: Double, detect: Bool) -> Sample? {
@@ -71,6 +76,7 @@ enum Video {
                 left = extract([.leftShoulder,.leftElbow,.leftWrist,.leftHip,.leftKnee,.leftAnkle])
             }
         }
-        return Sample(seconds: seconds, jpeg: bytes as Data, right: right, left: left)
+        return Sample(seconds: seconds, jpeg: bytes as Data, right: right, left: left,
+                      candidates: detect ? BallDetector.candidates(in: image) : [])
     }
 }

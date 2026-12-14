@@ -101,7 +101,7 @@ struct Studio: View {
                     } else {
                         Intro(reference: reference)
                         if view != .hands {
-                            Text("Auto tracking · Use an orange ball, a steady camera and one player. Keep the first few frames of flight visible.")
+                            Text("Keep one player in frame, from a steady hold through landing. An orange ball helps when model detection is uncertain.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                         Button { showPhotos = true } label: {

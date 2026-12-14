@@ -1,9 +1,12 @@
 import AVFoundation
 import Foundation
+import ImageIO
 
 @main
 struct Checks {
     static func main() async throws {
+        phases()
+        if CommandLine.arguments.contains("--phases-only") { return }
         var pose = Pose(points: [.shoulder: CGPoint(x:0.25,y:0), .elbow: CGPoint(x:0.5,y:0.5), .wrist: CGPoint(x:0.75,y:0)], aspect: 2)
         precondition(abs(pose.elbow! - 90) < 0.001)
         precondition(pose.knee == nil)
@@ -44,6 +47,48 @@ struct Checks {
         try await makeMovie(moving, moving: true)
         let tracked = try await Video.analyze(moving, view: .right) { _ in }
         try checkTracking(tracked)
+        let file = URL(fileURLWithPath: "Models/YOLOv3Int8LUT.mlmodel")
+        if FileManager.default.fileExists(atPath: file.path) {
+            let model = try SportsBall(url: file)
+            let probe = try await Video.analyze(moving, view: .right, detector: model) { _ in }
+            precondition(probe.frames.allSatisfy { $0.ranModel })
+            print("PASS · Core ML inference on 30 decoded frames")
+            if let fixture = ProcessInfo.processInfo.environment["ARC_TEST_IMAGE"] {
+                let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: fixture) as CFURL,nil)!
+                let image = CGImageSourceCreateImageAtIndex(src,0,nil)!
+                let ctx = CGContext(data: nil, width: 480, height: 640, bitsPerComponent: 8,
+                                    bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                    bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+                ctx.setFillColor(red: 0.34, green: 0.5, blue: 0.6, alpha: 1)
+                ctx.fill(CGRect(x: 0, y: 0, width: 480, height: 640))
+                ctx.draw(image, in: CGRect(x: 120, y: 384, width: 96, height: 96))
+                let balls = try model.detect(ctx.makeImage()!)
+                let target = CGPoint(x: 0.35, y: 0.325)
+                precondition(balls.contains { $0.distance(to: target, aspect: 0.75) < 0.025 },
+                             "Expected a sports ball near target, found \(balls)")
+                print("PASS · recognized ball in portrait fixture at expected coordinates", balls)
+                // Suppress all chroma so these observations cannot come from the orange mask.
+                let gray = CGContext(data: nil, width: 480, height: 640, bitsPerComponent: 8,
+                                     bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                     bitmapInfo: CGImageAlphaInfo.none.rawValue)!
+                var sequence = [Sample]()
+                for i in 0..<9 {
+                    gray.setFillColor(gray: 0.65,alpha: 1)
+                    gray.fill(CGRect(x: 0,y: 0,width: 480,height: 640))
+                    gray.draw(image, in: CGRect(x: 96+i*11,y: 160+i*27,width: 96,height: 96))
+                    let f = Video.sample(gray.makeImage()!, seconds: Double(i)/30, detect: true, network: model)!
+                    precondition(f.candidates.allSatisfy { $0.source == .model })
+                    sequence.append(f)
+                }
+                let path = Tracking.analyze(sequence, hand: .right).path
+                precondition(path.count >= 7, "Only tracked \(path.count) of 9 grayscale frames")
+                for (i, ball) in path {
+                    let expected = CGPoint(x: (144+11*Double(i))/480, y: 1-(208+27*Double(i))/640)
+                    precondition(ball.distance(to: expected, aspect: 0.75) < 0.025)
+                }
+                print("PASS · model-only grayscale path, \(path.count)/9 frames")
+            }
+        }
         do {
             _ = try await Video.analyze(url.deletingLastPathComponent().appendingPathComponent("ARC-nonexistent.mov"), view: .front) { _ in }
             fatalError("Missing movie accepted")

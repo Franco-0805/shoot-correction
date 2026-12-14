@@ -6,6 +6,7 @@ struct Ball: Sendable {
     // All distances use frame height as the unit. Centers are normalized per axis.
     let radius: Double
     let quality: Double
+    var source: BallSource = .color
 
     func distance(to p: CGPoint, aspect: Double) -> Double {
         hypot((center.x-p.x)*aspect, center.y-p.y)
@@ -163,7 +164,8 @@ struct Tracking: Sendable {
             result.path[node.i] = node.ball
             winner = node.parent
         }
-        result.suggestions = result.events(frames, hand: hand, aspect: aspect)
+        let anchors = result.events(frames, hand: hand, aspect: aspect)
+        result.suggestions = PhaseDetector(frames: frames, hand: hand, path: result.path).detect(anchors: anchors)
         return result
     }
 

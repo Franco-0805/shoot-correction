@@ -19,10 +19,41 @@ enum Viewpoint: String, CaseIterable, Identifiable, Sendable {
 }
 
 enum Moment: String, CaseIterable, Identifiable, Sendable {
-    case dip = "Low point", lift = "Ball lift", release = "Release"
+    case ready = "Preparation", down = "Dip starts", dip = "Low point", lift = "Ball lift"
+    case drive = "Leg drive", set = "Set point", extensionStart = "Arm extension"
+    case takeoff = "Takeoff", release = "Release", follow = "Follow-through"
+    case apex = "Jump apex", landing = "Landing"
+
+    // Partial order: the legs and arms may move concurrently. Release can
+    // occur before or after the jump apex. A grounded shot has no flight.
+    var predecessors: Set<Moment> {
+        switch self {
+        case .ready: return []
+        case .down: return [.ready]
+        case .dip: return [.ready,.down]
+        case .lift: return [.ready]
+        case .drive: return [.ready,.down,.dip]
+        case .set: return [.ready,.lift]
+        case .extensionStart: return [.ready,.lift,.set]
+        case .takeoff: return [.ready,.down,.dip,.drive]
+        case .release: return [.ready,.down,.dip,.lift,.drive,.set,.extensionStart]
+        case .follow: return Moment.release.predecessors.union([.release])
+        case .apex: return Moment.takeoff.predecessors.union([.takeoff])
+        case .landing: return Moment.apex.predecessors.union(Moment.release.predecessors).union([.apex,.release,.takeoff])
+        }
+    }
     var id: Self { self }
     var instruction: String {
         switch self {
+        case .ready: return "Mark a stable hold just before the shooting motion."
+        case .down: return "Mark the first sustained lowering of the hips."
+        case .drive: return "Mark the first sustained rise of the hips after loading."
+        case .set: return "Mark the high, bent-arm position just before the final push."
+        case .extensionStart: return "Mark the start of the final elbow extension."
+        case .takeoff: return "Mark the first frame with both feet off the floor."
+        case .follow: return "Mark the extended shooting arm held after release."
+        case .apex: return "Mark the highest hip position during the jump."
+        case .landing: return "Mark the first return of a foot to the floor."
         case .dip: return "Mark the lowest hip position before rising."
         case .lift: return "Mark the first sustained upward movement of the ball."
         case .release: return "Mark the first visible gap between ball and fingertips."
@@ -56,6 +87,7 @@ struct Sample: Sendable {
     let right: Pose
     let left: Pose
     var candidates: [Ball] = []
+    var ranModel = false
     func pose(_ hand: Hand) -> Pose { hand == .right ? right : left }
 }
 
@@ -74,7 +106,7 @@ struct Clip: Sendable {
         for event in automatic { marks[event] = nil }
         automatic.removeAll()
         tracking = Tracking.analyze(frames, hand: hand)
-        for event in [Moment.lift, .release] where marks[event] == nil && !dismissed.contains(event) {
+        for event in [Moment.lift, .release] + Moment.allCases.filter({ $0 != .lift && $0 != .release }) where marks[event] == nil && !dismissed.contains(event) {
             restore(event)
         }
     }
@@ -112,9 +144,10 @@ struct Clip: Sendable {
     }
 
     private func valid(_ moment: Moment, at index: Int) -> Bool {
-        if moment == .release {
-            if [.lift, .dip].contains(where: { index <= (marks[$0] ?? -1) }) { return false }
-        } else if let end = marks[.release], index >= end { return false }
+        for (other, existing) in marks where other != moment {
+            if moment.predecessors.contains(other) && index <= existing { return false }
+            if other.predecessors.contains(moment) && index >= existing { return false }
+        }
         return true
     }
 

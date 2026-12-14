@@ -105,12 +105,18 @@ struct Review: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Text("Shot events").font(.title3.bold())
-            Picker("Event", selection: $moment) {
+            if angle != .hands {
+                PhaseTimeline(clip: clip, moment: $moment) { event in
+                    playing = false
+                    moment = event
+                    if let i = clip.marks[event] { clip.index = i }
+                }
+            }
+            Picker("Review event", selection: $moment) {
                 ForEach(Moment.allCases) { event in
                     Text(event.rawValue + (clip.marks[event] == nil ? "" : " ✓")).tag(event)
                 }
-            }.pickerStyle(.segmented)
+            }.pickerStyle(.menu)
             if clip.automatic.contains(moment) {
                 Label("Auto estimate · Check the frame", systemImage: "scope")
                     .font(.subheadline.bold()).foregroundStyle(Palette.rust)
@@ -145,7 +151,7 @@ struct Review: View {
                     }.accessibilityLabel("Clear marker")
                 }
             }
-            if invalid { Text("Release must be after both low point and lift.").foregroundStyle(Palette.rust) }
+            if invalid { Text("This conflicts with the order of other markers. Move or clear the conflicting marker first.").foregroundStyle(Palette.rust) }
             if let offset = clip.milliseconds(from: .dip, to: .lift) {
                 Text("Lift relative to low point: \(signed(offset))").font(.subheadline.bold())
             }
@@ -153,7 +159,11 @@ struct Review: View {
                 Text("Lift to release: \(elapsed) ms").font(.subheadline.bold())
             }
         }
-        .onChange(of: moment) { _, _ in invalid = false }
+        .onChange(of: moment) { _, event in
+            playing = false
+            invalid = false
+            if let i = clip.marks[event] { clip.index = i }
+        }
         .task(id: playing) {
             guard playing else { return }
             if clip.index == clip.frames.count-1 { clip.index = 0 }
@@ -169,6 +179,14 @@ struct Review: View {
 
     private var trackingPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(clip.current.ranModel ? "CORE ML + MOTION" : "COLOR + MOTION")
+                    .font(.caption2.monospaced().bold())
+                Spacer()
+                if let ball = clip.tracking.path[clip.index] {
+                    Text(ball.source.rawValue).font(.caption).foregroundStyle(.secondary)
+                }
+            }
             if clip.tracking.path.isEmpty {
                 Label("No clear ball path", systemImage: "eye.slash")
                 Text("Check the shooting hand and use an orange ball against a contrasting background. Set times manually below.")
@@ -264,7 +282,7 @@ struct Comparison: View {
                 }
                 Picker("Moment", selection: $moment) {
                     ForEach(Moment.allCases) { Text($0.rawValue).tag($0) }
-                }.pickerStyle(.segmented)
+                }.pickerStyle(.menu)
                 HStack(alignment: .top) {
                     column("My shot", mine, hand)
                     column("Reference", model, modelHand)
@@ -287,8 +305,14 @@ struct Comparison: View {
                     }
                 }
                 Text("Timing differences").font(.title2.bold())
+                timing("Loading time", .down, .dip)
                 timing("Lift relative to low point", .dip, .lift)
+                timing("Set point to release", .set, .release)
                 timing("Lift to release", .lift, .release)
+                if mine.marks[.takeoff] != nil || model.marks[.takeoff] != nil {
+                    timing("Release relative to jump apex", .apex, .release)
+                    timing("Time airborne", .takeoff, .landing)
+                }
                 Text("Difference = my time − reference time. Check automatic estimates before comparing. Video is sampled at up to 30 frames/s. Small differences can be sampling error. Compare clips recorded at normal speed.")
                     .font(.footnote).foregroundStyle(.secondary)
             }.padding(22)
@@ -333,5 +357,82 @@ struct Comparison: View {
             } else { Text("Mark both events in both clips.").font(.subheadline) }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
             .background(Palette.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+struct PhaseTimeline: View {
+    let clip: Clip
+    @Binding var moment: Moment
+    let select: (Moment) -> Void
+    @State private var expanded = false
+
+    private var ordered: [Moment] {
+        Moment.allCases.filter { clip.marks[$0] != nil }.sorted {
+            (clip.marks[$0] ?? 0) < (clip.marks[$1] ?? 0)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Shot timeline").font(.title3.bold())
+                Spacer()
+                Text("\(clip.marks.count) marked").font(.caption.monospacedDigit())
+            }
+            if !ordered.isEmpty {
+                Canvas { context, size in
+                    let first = clip.frames[0].seconds
+                    let duration = max(0.001, (clip.frames.last?.seconds ?? first)-first)
+                    func x(_ i: Int) -> Double {
+                        6 + (size.width-12)*(clip.frames[i].seconds-first)/duration
+                    }
+                    let line = CGRect(x: 6, y: 13, width: size.width-12, height: 2)
+                    context.fill(Path(line), with: .color(Palette.paper.opacity(0.3)))
+                    for (event,index) in clip.marks {
+                        let point = CGRect(x: x(index)-4, y: 10, width: 8, height: 8)
+                        context.fill(Path(ellipseIn: point), with: .color(clip.automatic.contains(event) ? Palette.orange : Palette.paper))
+                    }
+                    context.fill(Path(CGRect(x: x(clip.index)-1, y: 0, width: 2, height: 28)), with: .color(.white))
+                }.frame(height: 28)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(ordered) { event in
+                            if let i = clip.marks[event] {
+                                Button { select(event) } label: {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text(event.rawValue).font(.subheadline.bold())
+                                        Text(String(format: "%.3f s", clip.frames[i].seconds)).font(.body.monospacedDigit())
+                                        Text(clip.automatic.contains(event) ? "Auto" : "Manual").font(.caption)
+                                    }.padding(11)
+                                        .foregroundStyle(moment == event ? Palette.ink : Palette.paper)
+                                        .background(moment == event ? Palette.orange : Color.white.opacity(0.11),
+                                                    in: RoundedRectangle(cornerRadius: 12))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if clip.marks.count < Moment.allCases.count {
+                Button { expanded.toggle() } label: {
+                    Label("Unmarked events", systemImage: expanded ? "chevron.up" : "chevron.down")
+                        .font(.subheadline.bold())
+                }
+                if expanded {
+                    Text("Only mark visible actions. A grounded shot has no flight events.")
+                        .font(.footnote)
+                    ForEach(Moment.allCases.filter { clip.marks[$0] == nil }) { event in
+                        Button { select(event) } label: {
+                            HStack {
+                                Text(event.rawValue)
+                                Spacer()
+                                Text(clip.tracking.suggestions[event] == nil ? "Not detected" : "Not applied")
+                                    .font(.caption)
+                            }.padding(.vertical, 4)
+                        }
+                    }
+                }
+            }
+        }.padding(16).foregroundStyle(Palette.paper).background(Palette.ink, in: RoundedRectangle(cornerRadius: 18))
     }
 }

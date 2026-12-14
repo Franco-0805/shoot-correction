@@ -17,6 +17,7 @@ enum ImportFailure: LocalizedError {
 enum Video {
     // A regular time grid bounds work even for 4K slow motion. Retain actual timestamps.
     static func analyze(_ url: URL, view: Viewpoint, hand: Hand = .right,
+                        detector: SportsBall? = nil, useBundled: Bool = true,
                         progress: @Sendable (Double) async -> Void) async throws -> Clip {
         let asset = AVURLAsset(url: url)
         guard try await !asset.loadTracks(withMediaType: .video).isEmpty else { throw ImportFailure.invalid }
@@ -29,13 +30,14 @@ enum Video {
         generator.requestedTimeToleranceAfter = .zero
         let count = Int(ceil(seconds * 30))
         var result: [Sample] = []
+        let network = view == .hands ? nil : detector ?? (useBundled ? SportsBall.bundled : nil)
         for i in 0..<count {
             try Task.checkCancellation()
             let time = CMTime(value: Int64(i), timescale: 30)
             if let (image, actual) = try? await generator.image(at: time),
                actual.seconds.isFinite, actual.seconds > (result.last?.seconds ?? -.infinity) {
                 if let sample = autoreleasepool(invoking: {
-                    sample(image, seconds: actual.seconds, detect: view != .hands)
+                    sample(image, seconds: actual.seconds, detect: view != .hands, network: network)
                 }) { result.append(sample) }
             }
             await progress(Double(i+1)/Double(count))
@@ -50,7 +52,7 @@ enum Video {
         return clip
     }
 
-    static func sample(_ image: CGImage, seconds: Double, detect: Bool) -> Sample? {
+    static func sample(_ image: CGImage, seconds: Double, detect: Bool, network: SportsBall? = nil) -> Sample? {
         let bytes = NSMutableData()
         guard let out = CGImageDestinationCreateWithData(bytes, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(out, image, [kCGImageDestinationLossyCompressionQuality: 0.82] as CFDictionary)
@@ -76,7 +78,10 @@ enum Video {
                 left = extract([.leftShoulder,.leftElbow,.leftWrist,.leftHip,.leftKnee,.leftAnkle])
             }
         }
+        let learned = try? network?.detect(image)
+        let color = detect ? BallDetector.candidates(in: image) : []
+        let candidates = SportsBall.fuse(color: color, learned: learned ?? [], aspect: aspect)
         return Sample(seconds: seconds, jpeg: bytes as Data, right: right, left: left,
-                      candidates: detect ? BallDetector.candidates(in: image) : [])
+                      candidates: candidates, ranModel: learned != nil)
     }
 }

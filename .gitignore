@@ -14,3 +14,8 @@ DerivedData/
 *.mobileprovision
 .env
 .env.*
+
+# Fetch the verified Core ML model locally
+Models/*.mlmodel
+Models/*.partial
+*.mlmodelc/

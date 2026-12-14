@@ -1,0 +1,168 @@
+[
+  {
+    "assisted": [
+      "Ball lift",
+      "Release"
+    ],
+    "file": "side-finish.mp4",
+    "frames": 66,
+    "modelFrames": 66,
+    "pathFrames": 20,
+    "poseFrames": 66,
+    "timesMS": {
+      "Arm extension": 1133.3333333333333,
+      "Ball lift": 933.3333333333334,
+      "Dip starts": 900,
+      "Follow-through": 1333.3333333333333,
+      "Jump apex": 1333.3333333333333,
+      "Landing": 1566.6666666666667,
+      "Leg drive": 1066.6666666666667,
+      "Low point": 1033.3333333333335,
+      "Release": 1300,
+      "Set point": 1100,
+      "Takeoff": 1166.6666666666667
+    },
+    "usedProfile": false,
+    "wristCount": 50,
+    "wristFrames": [
+      28,
+      46
+    ]
+  },
+  {
+    "assisted": [
+      "Ball lift",
+      "Release"
+    ],
+    "file": "running-finish.mp4",
+    "frames": 60,
+    "modelFrames": 60,
+    "pathFrames": 35,
+    "poseFrames": 60,
+    "timesMS": {
+      "Arm extension": 1000,
+      "Ball lift": 800,
+      "Dip starts": 466.6666666666667,
+      "Follow-through": 1233.3333333333335,
+      "Jump apex": 1233.3333333333335,
+      "Landing": 1366.6666666666667,
+      "Leg drive": 866.6666666666667,
+      "Low point": 833.3333333333334,
+      "Release": 1200,
+      "Set point": 966.6666666666666,
+      "Takeoff": 1033.3333333333335
+    },
+    "usedProfile": false,
+    "wristCount": 58,
+    "wristFrames": [
+      24,
+      41
+    ]
+  },
+  {
+    "assisted": [
+      "Ball lift"
+    ],
+    "ballReviewFrame": 32,
+    "file": "two-balls.mp4",
+    "frames": 57,
+    "modelFrames": 57,
+    "pathFrames": 38,
+    "poseFrames": 19,
+    "timesMS": {
+      "Ball lift": 333.3333333333333
+    },
+    "usedProfile": false,
+    "wristCount": 14
+  },
+  {
+    "assisted": [
+      "Ball lift",
+      "Release"
+    ],
+    "file": "catch.mp4",
+    "frames": 59,
+    "modelFrames": 59,
+    "pathFrames": 17,
+    "poseFrames": 57,
+    "timesMS": {
+      "Ball lift": 1033.3333333333335,
+      "Dip starts": 333.3333333333333,
+      "Follow-through": 1300,
+      "Jump apex": 1300,
+      "Landing": 1533.3333333333335,
+      "Leg drive": 666.6666666666666,
+      "Low point": 633.3333333333333,
+      "Release": 1266.6666666666665,
+      "Takeoff": 1033.3333333333335
+    },
+    "usedProfile": false,
+    "wristCount": 53,
+    "wristFrames": [
+      23,
+      38
+    ]
+  },
+  {
+    "assisted": [
+      "Ball lift",
+      "Release"
+    ],
+    "file": "screened.mp4",
+    "frames": 58,
+    "modelFrames": 58,
+    "pathFrames": 12,
+    "poseFrames": 28,
+    "timesMS": {
+      "Ball lift": 1033.3333333333335,
+      "Follow-through": 1166.6666666666667,
+      "Release": 1133.3333333333333
+    },
+    "usedProfile": false,
+    "wristCount": 28
+  },
+  {
+    "assisted": [],
+    "file": "truncated.mp4",
+    "frames": 67,
+    "modelFrames": 67,
+    "pathFrames": 23,
+    "poseFrames": 18,
+    "timesMS": {},
+    "usedProfile": false,
+    "wristCount": 14
+  },
+  {
+    "assisted": [],
+    "file": "drive-only.mp4",
+    "frames": 53,
+    "modelFrames": 53,
+    "pathFrames": 33,
+    "poseFrames": 25,
+    "timesMS": {},
+    "usedProfile": false,
+    "wristCount": 21
+  },
+  {
+    "assisted": [],
+    "file": "bring-up.mp4",
+    "frames": 55,
+    "modelFrames": 55,
+    "pathFrames": 8,
+    "poseFrames": 0,
+    "timesMS": {},
+    "usedProfile": false,
+    "wristCount": 0
+  },
+  {
+    "assisted": [],
+    "file": "overhead-pass.mp4",
+    "frames": 48,
+    "modelFrames": 48,
+    "pathFrames": 12,
+    "poseFrames": 48,
+    "timesMS": {},
+    "usedProfile": false,
+    "wristCount": 30
+  }
+]

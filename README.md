@@ -1,4 +1,4 @@
-# Shoot Correction · ARC 0.9.1
+# Shoot Correction · ARC 0.9.2
 
 An on-device SwiftUI shot review tool for iPhone with a macOS preview. Import a single shot and a reference, inspect a ball trajectory, and compare synchronized frames across 12 editable landmarks.
 
@@ -33,6 +33,8 @@ In side views, if a wrist is hidden, ARC may search above a shoulder seen in the
 For a ball leaving near the upper edge, the supplemental pass can trace a short rising flight back to a visible hold. It requires repeated hand proximity and at least two observations from color or Core ML during possession. A descending pass followed by a catch and rise can replace an early lift estimate. After release, a short motion forecast helps match visible detections. These assisted markers still require review.
 
 When multiple people appear, ARC tracks shoulders and hips across frames even if the ball disappears. It ranks tracks by visibility, possession and overhead motion. Ambiguous matches can leave gaps. Crossings, passes and multiple balls can still cause a switch. Review the selected frames before drawing conclusions.
+
+If the first review has no lift or release and several people appear, ARC can follow a ball from a repeated two-hand hold through a short loss of the player’s pose. It searches near the expected path for matching image patches and leaves missing joints blank. **Inspect rising ball** jumps to the fast climb for manual review. Check the frame where the ball leaves the fingertips and use **Mark here** to record a release. The shortcut never sets the release or supplies timing to the report.
 
 | Landmark | Evidence used |
 | --- | --- |
@@ -107,14 +109,15 @@ Run `python3 scripts/solo-test.py --check` for four solo attempts, each tested w
 
 Run `python3 scripts/holdout.py --dataset 0.9 --check` for nine more clips from six distinct source files. In the [0.9 evaluation](Tests/Validation/README.md), both 0.8 and 0.9 detected only one of five labeled releases. None of the five labeled lifts were within two frames. A passing regression check preserves prior results alongside these known misses.
 
-Version 0.9.1 reuses those nine clips for development. The [timing and localization audit](Tests/Quality/README.md) includes misses, off-target ball tracks, and a shoulder-position check. To run both event and position regression checks on macOS, use
+Versions 0.9.1 and 0.9.2 reuse those nine clips for development. The [timing and localization audit](Tests/Quality/README.md) includes misses, off-target ball tracks, and a shoulder-position check. To run both event and position regression checks on macOS, use
 
 ```sh
 ARC_TRACK_POINTS=1 python3 -B scripts/holdout.py --dataset 0.9 --check
 python3 -B scripts/quality.py .build/v09/predictions.json --check
+python3 -B scripts/possession-test.py --check
 ```
 
-The development set cannot qualify a 1.0 release. The separate `--require-ready` check reports missing evidence and exits nonzero.
+The last command shifts and mirrors the same two-ball clip. The [0.9.2 report](Tests/Quality/Possession.md) separates these variants from the original recordings. The development set cannot qualify a 1.0 release. The separate `--require-ready` check reports missing evidence and exits nonzero.
 
 ### Evaluating independently labeled clips
 

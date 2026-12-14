@@ -128,7 +128,7 @@ def main():
     reasons = blockers(result["metrics"])
     print("Release blocked — " + ", ".join(reasons))
     if args.check:
-        baseline = json.loads((FOLDER/"results.json").read_text())["0.9.1"]["locations"]
+        baseline = json.loads((FOLDER/"results.json").read_text())["0.9.2"]["locations"]
         losses = lost_hits(baseline, result["locations"])
         if losses:
             raise SystemExit(f"Localization regressions {losses}")

@@ -109,7 +109,7 @@ def report(spec, predictions, version="0.7"):
              f"{len(cases)} clips · {sum(p['frames'] for p in predictions)} frames with Core ML · "
              f"±{spec['toleranceFrames']} frames at {spec['fps']} fps", "",
              "Misses stay in the timing denominator. Errors use detections only. Positive bias means late.",
-             "Wrist review shortcuts never count as detections. Unlabeled events are excluded.", "",
+             "Wrist and ball review shortcuts never count as detections. Unlabeled events are excluded.", "",
              "| Group | Event | Detected | Within tolerance | MAE (ms) | Bias (ms) | False positives |",
              "| --- | --- | ---: | ---: | ---: | ---: | ---: |"]
     def ratio(a, b):
@@ -184,7 +184,7 @@ def main():
     if args.check:
         current = score(spec, predictions)
         references = ([VALIDATION / "previous.json", VALIDATION / "initial.json",
-                       ROOT / "Tests/Quality/replay.json"] if fresh else
+                       ROOT / "Tests/Quality/replay.json", ROOT / "Tests/Quality/replay-0.9.2.json"] if fresh else
                       [DATA / "replay.json", ROOT / "Tests/Training/regression.json", VALIDATION / "regression.json"])
         failures = {key for path in references
                     for key in regressions(score(spec, json.loads(path.read_text())), current)}

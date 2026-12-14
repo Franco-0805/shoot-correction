@@ -175,6 +175,114 @@ extension Basketball {
         return selected
     }
 
+    // Recover short, bracketed gaps only. The time-weighted position limits
+    // the search. The center must match the held ball's appearance, with
+    // visible contrast outside the ball. Never return the prediction alone.
+    static func bridge(_ path: [Int:Ball], in frames: [Sample], seed: Int) -> [Int:Ball] {
+        guard let held = path[seed], let image = Basketball(frames[seed].jpeg) else { return path }
+        let color = image.coreColor(held)
+        guard !color.isEmpty else { return path }
+        var result = path
+        let indices = path.keys.sorted()
+        for (a,b) in zip(indices,indices.dropFirst()) where a >= seed && b > a+1 {
+            let span = frames[b].seconds-frames[a].seconds
+            guard span > 0, span <= 0.15, let from = path[a], let to = path[b] else { continue }
+            for i in (a+1)..<b {
+                let t = (frames[i].seconds-frames[a].seconds)/span
+                guard t > 0, t < 1, let current = Basketball(frames[i].jpeg) else { continue }
+                let center = CGPoint(x: from.center.x+t*(to.center.x-from.center.x),
+                                     y: from.center.y+t*(to.center.y-from.center.y))
+                let radius = min(held.radius,from.radius+t*(to.radius-from.radius))
+                result[i] = current.match(color, near: center, radius: radius)
+            }
+        }
+        return result
+    }
+
+    /// Look back from an assisted lift for a visible low hold. Limit the
+    /// search to observed wrists and require consistent ball appearance in
+    /// at least three nearby frames. This pass never changes event times.
+    static func restoreHold(_ path: [Int:Ball], in frames: [Sample], lift: Int) -> [Int:Ball] {
+        guard let first = path.keys.min(), first > 0, first <= lift,
+              frames[lift].seconds-frames[first].seconds < 0.16 else { return path }
+        let aspect = frames[lift].right.aspect
+        func wrist(_ i: Int) -> CGPoint? {
+            BodyCandidate(left: frames[i].left,right: frames[i].right).midpoint(.wrist)
+        }
+        var colors = [[Int]](), sizes = [Double]()
+        for i in path.keys.sorted() where i >= lift && frames[i].seconds-frames[lift].seconds < 0.20 {
+            guard let ball = path[i], let w = wrist(i), ball.distance(to: w, aspect: aspect) < 2*ball.radius,
+                  let image = Basketball(frames[i].jpeg) else { continue }
+            let sample = image.coreColor(ball)
+            guard !sample.isEmpty else { continue }
+            colors.append(sample)
+            sizes.append(ball.radius)
+            if colors.count == 5 { break }
+        }
+        guard colors.count >= 3 else { return path }
+        let color = (0..<3).map { c in colors.map { $0[c] }.sorted()[colors.count/2] }
+        guard colors.filter({ abs($0[0]-color[0])+abs($0[1]-color[1])+abs($0[2]-color[2]) < 70 }).count >= 3
+            else { return path }
+        let radius = sizes.sorted()[sizes.count/2]
+        var result = path
+        var next = first
+        for i in (0..<first).reversed() {
+            let dt = frames[next].seconds-frames[i].seconds
+            guard dt > 0, dt <= 0.085, frames[lift].seconds-frames[i].seconds <= 0.26 else { break }
+            guard let w = wrist(i), let image = Basketball(frames[i].jpeg),
+                  let ball = image.match(color, near: w, radius: radius), let later = result[next],
+                  ball.distance(to: later.center,aspect: aspect) < (0.85+32*dt)*radius else { continue }
+            result[i] = ball
+            next = i
+        }
+        return result
+    }
+
+    private func coreColor(_ ball: Ball) -> [Int] {
+        let x = Int((ball.center.x*Double(width)).rounded())
+        let y = Int((ball.center.y*Double(height)).rounded())
+        let ring = Ring(radius: Int((ball.radius*Double(height)).rounded()), width: width)
+        guard ring.radius >= 4, x >= ring.pad, x < width-ring.pad,
+              y >= ring.pad, y < height-ring.pad else { return [] }
+        let index = 4*(x+y*width)
+        return (0..<3).map { channel in
+            let samples = ring.offsets.map { Int(pixels[index+$0.0+channel]) }.sorted()
+            return samples[samples.count/2]
+        }
+    }
+
+    private func match(_ color: [Int], near point: CGPoint, radius: Double) -> Ball? {
+        let r = Int((radius*Double(height)).rounded())
+        guard r >= 4 else { return nil }
+        let ring = Ring(radius: r, width: width)
+        let cx = Int((point.x*Double(width)).rounded()), cy = Int((point.y*Double(height)).rounded())
+        func distance(_ p: Int) -> Int {
+            abs(Int(pixels[p])-color[0])+abs(Int(pixels[p+1])-color[1])+abs(Int(pixels[p+2])-color[2])
+        }
+        var best: Ball?
+        var bestScore = -Double.infinity
+        for y in (cy-r)...(cy+r) where y >= ring.pad && y < height-ring.pad {
+            for x in (cx-r)...(cx+r) where x >= ring.pad && x < width-ring.pad {
+                let delta = hypot(Double(x-cx),Double(y-cy))/Double(r)
+                guard delta <= 0.8 else { continue }
+                let index = 4*(x+y*width)
+                var core = 0, edge = 0, outside = 0
+                for (a,b,_,d) in ring.offsets {
+                    if distance(index+a) < 96 { core += 1 }
+                    if distance(index+b) < 110 { edge += 1 }
+                    if distance(index+d) >= 110 { outside += 1 }
+                }
+                guard core >= 12, edge >= 7, outside >= 8 else { continue }
+                let score = Double(2*core+edge+outside)-10*delta
+                guard score > bestScore else { continue }
+                bestScore = score
+                let center = CGPoint(x: Double(x)/Double(width),y: Double(y)/Double(height))
+                best = Ball(center: center, radius: radius, quality: score/64, source: .patch)
+            }
+        }
+        return best
+    }
+
     static func supplement(_ frames: inout [Sample], sideView: Bool) throws {
         let sizes = frames.compactMap { BodyCandidate(left: $0.left,right: $0.right).size }.sorted()
         guard sizes.count >= 5 else { return }

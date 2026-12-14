@@ -105,6 +105,7 @@ struct Clip: Sendable {
     private(set) var tracking = Tracking()
     private(set) var automatic: Set<Moment> = []
     // Navigation only. These frames never enter marks, measurements or saved profiles.
+    var possession: Shooter.Possession?
     var wristReviews: [Hand:WristReview] = [:]
     private var dismissed: Set<Moment> = []
     var current: Sample { frames[index] }
@@ -117,7 +118,16 @@ struct Clip: Sendable {
     mutating func track(hand: Hand) {
         for event in automatic { marks[event] = nil }
         automatic.removeAll()
-        tracking = Tracking.analyze(frames, hand: hand, sideView: sideView)
+        if let possession {
+            // This hold was supported by both hands. Do not reuse an
+            // unrelated player's wrist when the shooting side changes.
+            tracking = Tracking(path: possession.path, suggestions: [.lift:possession.lift], assisted: [.lift])
+        } else {
+            tracking = Tracking.analyze(frames, hand: hand, sideView: sideView)
+            if tracking.assisted.contains(.release), let lift = tracking.suggestions[.lift] {
+                tracking.path = Basketball.restoreHold(tracking.path, in: frames, lift: lift)
+            }
+        }
         for event in [Moment.lift, .release] + Moment.allCases.filter({ $0 != .lift && $0 != .release }) where marks[event] == nil && !dismissed.contains(event) {
             restore(event)
         }

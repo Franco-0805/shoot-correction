@@ -52,7 +52,16 @@ class QualityTests(unittest.TestCase):
         current["clip"]["ball"] = "++F"
         self.assertEqual(lost_hits(baseline, current), [("clip", "ball")])
         history = json.loads((FOLDER/"results.json").read_text())
-        self.assertEqual(lost_hits(history["0.9"]["locations"], history["0.9.1"]["locations"]), [])
+        for old, new in [("0.9", "0.9.1"), ("0.9.1", "0.9.2")]:
+            self.assertEqual(lost_hits(history[old]["locations"], history[new]["locations"]), [])
+
+    def test_flight_review_is_not_a_release(self):
+        saved = json.loads((FOLDER/"replay-0.9.2.json").read_text())
+        shot = next(p for p in saved if p["file"] == "two-balls.mp4")
+        self.assertIn(shot["ballReviewFrame"], range(shot["frames"]))
+        self.assertNotIn("Release", shot["timesMS"])
+        self.assertEqual(shot["assisted"], ["Ball lift"])
+        self.assertNotIn("wristFrames", shot)
 
     def test_development_cannot_qualify(self):
         metrics = {k: [v, 100] for k, v in TARGETS.items()}

@@ -88,7 +88,14 @@ enum Video {
         if view != .hands {
             clip.sideView = view.isSide
             clip.track(hand: hand)
-            for side in Hand.allCases {
+            if clip.marks[.release] == nil, clip.marks[.lift] == nil,
+               let recovery = Shooter.recover(observations) {
+                clip = Clip(frames: recovery.frames, id: clip.id)
+                clip.sideView = view.isSide
+                clip.possession = recovery.run
+                clip.track(hand: hand)
+            }
+            for side in Hand.allCases where clip.possession == nil {
                 clip.wristReviews[side] = WristReview.find(in: observations, hand: side)
             }
             clip.index = clip.marks[.lift] ?? clip.marks[.release] ?? clip.wristReviews[hand]?.rise

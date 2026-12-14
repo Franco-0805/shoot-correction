@@ -1,3 +1,5 @@
+最新结果见 [ARC 0.9.2 双球追踪回归报告](Possession.md)。下文保留 0.9.1 的测试记录。
+
 # ARC 0.9.1 投篮识别回归报告
 
 2026-12-14 · macOS · Vision 与 Core ML · 30 fps

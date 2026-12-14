@@ -40,6 +40,7 @@ struct Checks {
         print("PASS · event validation counts misses, bias and false positives separately")
         phases()
         coordinationChecks()
+        possessionChecks()
         try evaluation()
         if CommandLine.arguments.contains("--phases-only") { return }
         var pose = Pose(points: [.shoulder: CGPoint(x:0.25,y:0), .elbow: CGPoint(x:0.5,y:0.5), .wrist: CGPoint(x:0.75,y:0)], aspect: 2)
@@ -208,6 +209,15 @@ struct Checks {
             precondition(abs(ball.center.y*320-(Double(expected.y)+0.5)) < 2)
         }
         print("PASS · decoded moving ball with seam, stationary distractor, occlusion and absent wrists")
+
+        // Hide a real detection at frame 9 but leave the pixels intact.
+        // Frame 12 is genuinely occluded and must remain a gap.
+        var sparse = tracked.tracking.path
+        sparse[9] = nil
+        let filled = Basketball.bridge(sparse, in: frames, seed: 7)
+        precondition(filled[9]?.source == .patch && filled[12] == nil)
+        precondition(filled[9]!.distance(to: tracked.tracking.path[9]!.center,aspect: 0.75) < 0.015)
+        print("PASS · appearance recovery only with visible ball pixels")
 
         func samples(missing: Bool = false, follow: Bool = false) -> [Sample] {
             frames.enumerated().map { i, f in

@@ -99,6 +99,8 @@ struct Clip: Sendable {
     var marks: [Moment: Int] = [:]
     private(set) var tracking = Tracking()
     private(set) var automatic: Set<Moment> = []
+    // Navigation only. These frames never enter marks, measurements or saved profiles.
+    var wristReviews: [Hand:WristReview] = [:]
     private var dismissed: Set<Moment> = []
     var current: Sample { frames[index] }
 

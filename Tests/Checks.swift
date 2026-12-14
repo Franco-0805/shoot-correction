@@ -5,8 +5,14 @@ import ImageIO
 @main
 struct Checks {
     static func main() async throws {
-        if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--benchmark" {
-            do { try await Benchmark.run(URL(fileURLWithPath: CommandLine.arguments[2])) }
+        if CommandLine.arguments.dropFirst().first == "--benchmark" {
+            let args = CommandLine.arguments
+            guard (3...4).contains(args.count) else {
+                print("Usage: --benchmark labels.json [predictions.json]")
+                exit(1)
+            }
+            let output = args.count == 4 ? URL(fileURLWithPath: args[3]) : nil
+            do { try await Benchmark.run(URL(fileURLWithPath: args[2]), output: output) }
             catch { print("Benchmark failed:", error.localizedDescription); exit(1) }
             return
         }
@@ -65,7 +71,12 @@ struct Checks {
                                  "timesMS":[String:Double](), "absent":["Release","Landing"]]
         try JSONSerialization.data(withJSONObject: [row]).write(to: labels)
         print("Synthetic blank movie benchmark")
-        try await Benchmark.run(labels)
+        let output = labels.appendingPathExtension("predictions")
+        defer { try? FileManager.default.removeItem(at: output) }
+        try await Benchmark.run(labels, output: output)
+        let predictions = try JSONDecoder().decode([Benchmark.Prediction].self, from: Data(contentsOf: output))
+        precondition(predictions.count == 1 && predictions[0].file == url.lastPathComponent)
+        precondition(predictions[0].timesMS.isEmpty && predictions[0].frames == imported.frames.count)
         let moving = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mov")
         defer { try? FileManager.default.removeItem(at: moving) }
         try await makeMovie(moving, moving: true)

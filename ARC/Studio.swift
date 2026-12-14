@@ -161,6 +161,13 @@ struct Studio: View {
             do { start(url: try result.get()) } catch { self.error = error.localizedDescription }
         }
         .photosPicker(isPresented: $showPhotos, selection: $photo, matching: .videos)
+        #if targetEnvironment(simulator) && DEBUG
+        .task {
+            guard CommandLine.arguments.contains("-ARCThreePointExample"), clips.isEmpty else { return }
+            let example = URL.cachesDirectory.appendingPathComponent("ARC-three-a.mp4")
+            runExample(example, type: .threePoint)
+        }
+        #endif
         .onChange(of: hand) { _, newHand in retrack(reference: false, using: newHand) }
         .onChange(of: modelHand) { _, newHand in retrack(reference: true, using: newHand) }
         .onChange(of: photo) { _, item in
@@ -194,6 +201,7 @@ struct Studio: View {
 
     #if os(macOS)
     @ViewBuilder private var examples: some View {
+        let three = Bundle.main.url(forResource: "three-a", withExtension: "mp4", subdirectory: "Examples")
         if let free = Bundle.main.url(forResource: "court", withExtension: "mp4", subdirectory: "Examples"),
            let jump = Bundle.main.url(forResource: "jump", withExtension: "mp4", subdirectory: "Examples") {
             VStack(alignment: .leading, spacing: 10) {
@@ -201,16 +209,25 @@ struct Studio: View {
                 HStack {
                     Button("Free throw") { runExample(free, type: .freeThrow) }
                     Button("Jump shot") { runExample(jump, type: .catchShoot) }
+                    if let three {
+                        Button("Three-pointer") { runExample(three, type: .threePoint) }
+                    }
                 }.buttonStyle(.bordered)
                 Text("Front view · Right hand · Analyzed on this Mac")
                     .font(.caption)
                 Text("[TonyTheTiger](https://commons.wikimedia.org/wiki/File:20240301_Jackson_McAndrew_free_throw_video_01.webm) · [Erčulj & Štrumbelj, S1](https://doi.org/10.1371/journal.pone.0128885.s001) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Muted, reframed and converted to 30 fps.")
                     .font(.caption)
+                if three != nil {
+                    Text("Three-pointer · [Benoît Prieur](https://commons.wikimedia.org/wiki/File:%C3%89chauffement_ASVEL_-_2018-04-28.webm) · CC0")
+                        .font(.caption)
+                }
             }.padding(13).frame(maxWidth: .infinity, alignment: .leading)
                 .background(Palette.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
         }
     }
+    #endif
 
+    #if os(macOS) || (targetEnvironment(simulator) && DEBUG)
     private func runExample(_ url: URL, type: ShotType) {
         self.type = type
         view = .front

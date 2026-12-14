@@ -1,0 +1,73 @@
+[
+  {
+    "file" : "three-a.mp4",
+    "frames" : 57,
+    "modelFrames" : 57,
+    "timesMS" : {
+
+    }
+  },
+  {
+    "file" : "three-b.mp4",
+    "frames" : 64,
+    "modelFrames" : 64,
+    "timesMS" : {
+
+    }
+  },
+  {
+    "file" : "three-c.mp4",
+    "frames" : 57,
+    "modelFrames" : 57,
+    "timesMS" : {
+
+    }
+  },
+  {
+    "file" : "free-a.mp4",
+    "frames" : 81,
+    "modelFrames" : 81,
+    "timesMS" : {
+
+    }
+  },
+  {
+    "file" : "free-b.mp4",
+    "frames" : 39,
+    "modelFrames" : 39,
+    "timesMS" : {
+      "Arm extension" : 366.66666666666663,
+      "Ball lift" : 100,
+      "Follow-through" : 500,
+      "Release" : 466.6666666666667,
+      "Set point" : 333.3333333333333
+    }
+  },
+  {
+    "file" : "mid-a.mp4",
+    "frames" : 80,
+    "modelFrames" : 80,
+    "timesMS" : {
+
+    }
+  },
+  {
+    "file" : "dribble.mp4",
+    "frames" : 50,
+    "modelFrames" : 50,
+    "timesMS" : {
+      "Ball lift" : 1233.3333333333335,
+      "Dip starts" : 633.3333333333333,
+      "Leg drive" : 1166.6666666666667,
+      "Low point" : 1133.3333333333333
+    }
+  },
+  {
+    "file" : "pass-only.mp4",
+    "frames" : 66,
+    "modelFrames" : 66,
+    "timesMS" : {
+
+    }
+  }
+]

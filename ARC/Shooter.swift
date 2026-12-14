@@ -97,3 +97,57 @@ enum Shooter {
         return frames
     }
 }
+
+/// Search raw bodies for a sustained overhead reach preceded by a low wrist.
+/// A reach can also be a pass. Use it only to navigate manual review, even
+/// when the ball-based person tracker could not select a player.
+struct WristReview {
+    let rise: Int
+    let high: Int
+
+    static func find(in frames: [Sample], hand: Hand) -> WristReview? {
+        func wrist(_ p: BodyCandidate) -> CGPoint? {
+            (hand == .right ? p.right : p.left).points[.wrist]
+        }
+        var best: WristReview?
+        var bestScore = 0.0
+        for i in frames.indices {
+            for body in frames[i].people {
+                guard let scale = body.size, let shoulder = body.midpoint(.shoulder),
+                      let peak = wrist(body), shoulder.y - peak.y > 0.60 * scale else { continue }
+                var previous = body, last = i
+                var trail = [(index: Int, y: Double)]()
+                for j in (0..<i).reversed() {
+                    let gap = frames[last].seconds - frames[j].seconds
+                    if gap > 0.15 || frames[i].seconds - frames[j].seconds > 0.95 { break }
+                    let matches = frames[j].people.compactMap { person -> (BodyCandidate, Double)? in
+                        guard let cost = person.change(from: previous), cost < 0.25 + gap * 2 else { return nil }
+                        return (person, cost)
+                    }.sorted { $0.1 < $1.1 }
+                    guard let match = matches.first,
+                          matches.count == 1 || matches[1].1 - match.1 > 0.045 else { continue }
+                    previous = match.0
+                    last = j
+                    guard let w = wrist(previous) else { continue }
+                    if frames[trail.last?.index ?? i].seconds - frames[j].seconds > 0.20 { break }
+                    trail.append((j, w.y))
+                }
+                guard trail.count >= 5,
+                      trail.prefix(3).contains(where: { $0.y < shoulder.y - 0.40 * scale }),
+                      let low = trail.indices.max(by: { trail[$0].y < trail[$1].y }),
+                      low >= 3, trail[low].y > shoulder.y + 0.20 * scale else { continue }
+                // Work forward from the low point and skip a steady hold.
+                guard let rise = (0..<low).reversed().first(where: { k in
+                    trail[low].y - trail[k].y > 0.05 * scale &&
+                    (k == 0 || trail[k-1].y < trail[k].y)
+                }), frames[i].seconds - frames[trail[rise].index].seconds >= 0.12 else { continue }
+                let score = (shoulder.y - peak.y) / scale - abs(shoulder.x - 0.5)
+                if score > bestScore {
+                    bestScore = score
+                    best = WristReview(rise: trail[rise].index, high: i)
+                }
+            }
+        }
+        return best
+    }
+}

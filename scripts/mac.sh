@@ -1,7 +1,10 @@
 #!/bin/bash
 set -euo pipefail
-if [[ "${2:-}" == --benchmark && "${3:-}" != /* ]]; then
-  set -- "$1" "$2" "$PWD/${3:-}"
+if [[ "${2:-}" == --benchmark && $# -ge 3 ]]; then
+  labels="$3"
+  if [[ "$labels" != /* ]]; then labels="$PWD/$labels"; fi
+  set -- "$1" "$2" "$labels" "${@:4}"
+  if [[ $# == 4 && "$4" != /* ]]; then set -- "$1" "$2" "$3" "$PWD/$4"; fi
 fi
 cd "$(dirname "$0")/.."
 mkdir -p .build
@@ -37,14 +40,17 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>ARC</string>
 <key>CFBundleIdentifier</key><string>local.arc.shotstudio.preview</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.6</string>
-<key>CFBundleVersion</key><string>6</string>
+<key>CFBundleShortVersionString</key><string>0.7</string>
+<key>CFBundleVersion</key><string>7</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 </dict></plist>
 PLIST
 if [[ "${ARC_TEST_CLIPS:-0}" == 1 ]]; then
   mkdir -p "$app/Contents/Resources/Examples"
   cp .build/validation/{court,jump}.mp4 "$app/Contents/Resources/Examples/"
+  if [[ -f .build/v07/three-a.mp4 ]]; then
+    cp .build/v07/three-a.mp4 "$app/Contents/Resources/Examples/"
+  fi
 fi
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"

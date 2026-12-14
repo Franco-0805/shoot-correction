@@ -84,6 +84,31 @@ extension Checks {
         precondition(noArm[.set] == nil && noArm[.extensionStart] == nil && noArm[.follow] == nil)
         let short = Tracking.analyze(Array(jumpShot().prefix(27)), hand: .right).suggestions
         precondition(short[.apex] == nil && short[.landing] == nil)
+        for hand in Hand.allCases {
+            var motion = jumpShot(hand: hand)
+            for i in motion.indices {
+                motion[i].people = [BodyCandidate(left: motion[i].left, right: motion[i].right)]
+                motion[i].candidates = []
+            }
+            let review = WristReview.find(in: motion, hand: hand)!
+            precondition((11...12).contains(review.rise) && review.high > review.rise)
+            precondition(WristReview.find(in: motion, hand: hand == .right ? .left : .right) == nil)
+            var clip = Clip(frames: motion)
+            clip.wristReviews[hand] = review
+            clip.track(hand: hand)
+            precondition(clip.marks.isEmpty && clip.tracking.suggestions.isEmpty)
+            precondition(ShotSummary(clip, hand: hand, view: .front, type: .threePoint).readings.isEmpty)
+            for i in 16...23 { motion[i].people = [] }
+            precondition(WristReview.find(in: motion, hand: hand) == nil)
+        }
+        // A long, low rebound resembles a lift if only vertical travel is checked.
+        var dribble = Array(jumpShot().prefix(18))
+        for i in dribble.indices {
+            dribble[i].right.points[.shoulder] = CGPoint(x: 0.4, y: 0.18)
+        }
+        let rebound = Tracking.analyze(dribble, hand: .right)
+        precondition(rebound.path.count >= 10 && rebound.suggestions.isEmpty)
+        print("PASS · wrist review stays out of measurements, gaps are respected and low rebounds do not trigger shots")
         print("PASS · all 12 phase landmarks, both hands, grounded shot, truncated flight and missing joints")
     }
 }

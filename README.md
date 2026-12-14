@@ -1,4 +1,4 @@
-# Shoot Correction · ARC 0.6
+# Shoot Correction · ARC 0.7
 
 An on-device SwiftUI shot review tool for iPhone with a macOS preview. Import a single shot and a reference, inspect a ball trajectory, and compare synchronized frames across 12 editable landmarks.
 
@@ -14,14 +14,14 @@ From the project root, fetch the model once before building either target.
 
 - **Model** — The first command fetches [YOLOv3Int8LUT from Apple](https://developer.apple.com/machine-learning/models/) (62.2 MB) and verifies SHA-256. The weights are excluded from Git. The app compiles the local model on first use, with no runtime download. If the model is missing or inference fails, the affected frames use color and motion only. Check **Core ML + motion** above the tracking controls. See [model notes](Models/README.md).
 - **Mac** — Use Swift 6 and macOS 14 or newer. Open the locally signed `ARC Preview.app` after building. Quit an older preview before launching the new one.
-- **iPhone** — After fetching the model, open `ARC.xcodeproj` in Xcode, select the ARC scheme, then use an iPhone simulator or configure signing for a device. The iOS 17 target has a placeholder bundle ID. The iOS build and device performance are unverified.
+- **iPhone** — After fetching the model, open `ARC.xcodeproj` in Xcode, select the ARC scheme, then use an iPhone simulator or configure signing for a device. The iOS 17 target has a placeholder bundle ID. The Debug build launched on an iPhone 16 simulator running iOS 18.4. Physical-device performance is unverified.
 - **Web** — `index.html` is the original interface concept with simulated results. It does not run the Swift engine.
 
 ## Review a shot
 
 1. Film a normal-speed clip (0.5–8 s) from a fixed position. Include one player, a brief steady hold, the ball, both feet and the landing. Start with a well-lit side view. Full-body clips are analyzed independently. The hands close-up is for visual review.
-2. Select a shot type (form shot, free throw, catch & shoot or pull-up), camera angle and shooting hand. Each type and view has its own clip slots. Import the clip. A white ring and dashed trail show the estimated ball position and recent motion. Missing detections leave gaps. The overlay can be hidden.
-3. Tap any marker on **Shot timeline** to jump to that sampled frame. Events appear in observed time order. Scrub or step through nearby frames and use **Move here** to correct an estimate. Use **Unmarked events** to select missing landmarks and **Restore estimate** to reapply a suggestion. Switching the shooting hand recalculates estimates and preserves manual edits.
+2. Select a shot type (form shot, free throw, three-pointer, catch & shoot or pull-up), camera angle and shooting hand. Choose **Three-pointer** for both attempts to keep them separate from other profiles. The app does not detect the three-point line. Each type and view has its own clip slots. Import the clip. A white ring and dashed trail show the estimated ball position and recent motion. Missing detections leave gaps. The overlay can be hidden.
+3. Tap any marker on **Shot timeline** to jump to that sampled frame. Events appear in observed time order. Scrub or step through nearby frames and use **Move here** to correct an estimate. Use **Unmarked events** to select missing landmarks and **Restore estimate** to reapply a suggestion. If a marker is missing, **Review wrist motion** may offer navigation shortcuts. Verify the player and ball before using **Mark here**. Passes and pump fakes can also trigger these shortcuts. Switching the shooting hand recalculates estimates and preserves manual edits.
 4. Import a reference from the same angle. In **Compare shots**, select an event and scrub both clips up to 300 ms before or after it. Each column shows the nearest available frame and actual offset. Timing differences subtract the reference interval from yours.
 
 ## How to read the estimates
@@ -84,7 +84,7 @@ ARC_TEST_IMAGE=/path/to/Basketball.png ./scripts/mac.sh test
 
 ### Real footage regression
 
-With the model installed, run the following on macOS with FFmpeg (libx264) on PATH or set `FFMPEG` to its executable. The first run downloads two checksum-verified public clips. See the [field report and credits](Tests/FieldReport.md) for labels, error limits and known issues. Both attempts were used for development. Independent validation is still needed.
+With the model installed, run the following on macOS with FFmpeg (libx264) on PATH or set `FFMPEG` to its executable. The first run downloads two checksum-verified public clips. See the [field report and credits](Tests/FieldReport.md) for labels, error limits and known issues. Both attempts were used for development.
 
 ```sh
 ./scripts/field-test.sh
@@ -92,6 +92,10 @@ ARC_TEST_CLIPS=1 ./scripts/mac.sh
 ```
 
 The first command tests the free throw, jump shot and a crop of the same free throw. Use `--prepare-only` to prepare the clips without scoring. The second copies both main samples into the local Mac preview. Open **My shot → Try real footage** in an empty session. The samples remain in that preview bundle across rebuilds. They are excluded from Git and the iOS target.
+
+### Frozen video evaluation
+
+Run `python3 scripts/holdout.py --check` with Python 3.9+, FFmpeg and the model installed. This verifies the source files, recreates eight clips, runs the Swift pipeline, and writes per-event and per-shot results under `.build/v07`. See the [0.7 findings and sources](Tests/Holdout/README.md). Automatic release was missed on all three three-pointers in this small sample. Wrist navigation is excluded from scoring. After preparing both sets of samples, rebuild with `ARC_TEST_CLIPS=1 ./scripts/mac.sh` to include a three-point example in the local Mac preview.
 
 ### Evaluating independently labeled clips
 
@@ -109,4 +113,4 @@ Save a JSON manifest next to local test videos, outside the repository. Enter ac
 ]
 ```
 
-Run `./scripts/mac.sh test --benchmark /path/to/labels.json`. Use the exact event names from `Moment` in `ARC/Motion.swift`. Leave occluded or unannotated events out of both fields. Mark only known negatives as absent. Duplicate movies are rejected. The summary reports hits versus expected labels, mean absolute error and signed bias (positive means late) among detected events, and false positives versus known negatives. A hit means the event was returned, regardless of timing error. Check coverage and timing together. Keep evaluation players separate from clips used to adjust thresholds.
+Run `./scripts/mac.sh test --benchmark /path/to/labels.json`. Append a separate output JSON path to export predictions. Use the exact event names from `Moment` in `ARC/Motion.swift`. Leave occluded or unannotated events out of both fields. Mark only known negatives as absent. Duplicate movies are rejected. The summary reports hits versus expected labels, mean absolute error and signed bias (positive means late) among detected events, and false positives versus known negatives. A hit means the event was returned, regardless of timing error. Check coverage and timing together. Keep evaluation players separate from clips used to adjust thresholds.

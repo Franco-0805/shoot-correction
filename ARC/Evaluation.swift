@@ -1,7 +1,8 @@
 import Foundation
 
 enum ShotType: String, CaseIterable, Identifiable, Codable {
-    case practice = "Form shot", freeThrow = "Free throw", catchShoot = "Catch & shoot", pullUp = "Pull-up"
+    case practice = "Form shot", freeThrow = "Free throw", threePoint = "Three-pointer"
+    case catchShoot = "Catch & shoot", pullUp = "Pull-up"
     var id: Self { self }
 }
 

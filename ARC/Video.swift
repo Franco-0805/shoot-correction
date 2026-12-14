@@ -59,12 +59,17 @@ enum Video {
         }
         try Task.checkCancellation()
         guard result.count >= 3 else { throw ImportFailure.unreadable }
-        result = Shooter.resolve(result)
+        let observations = result
+        result = Shooter.resolve(observations)
         for i in result.indices { result[i].people = [] }
         var clip = Clip(frames: result, id: contentID(result))
         if view != .hands {
             clip.track(hand: hand)
-            clip.index = clip.marks[.lift] ?? clip.marks[.release] ?? clip.tracking.path.keys.min() ?? 0
+            for side in Hand.allCases {
+                clip.wristReviews[side] = WristReview.find(in: observations, hand: side)
+            }
+            clip.index = clip.marks[.lift] ?? clip.marks[.release] ?? clip.wristReviews[hand]?.rise
+                ?? clip.tracking.path.keys.min() ?? 0
         }
         return clip
     }

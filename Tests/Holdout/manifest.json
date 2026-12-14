@@ -1,0 +1,165 @@
+{
+  "fps": 30,
+  "toleranceFrames": 2,
+  "sources": {
+    "fr": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/e/ed/%C3%89chauffement_ASVEL_-_2018-04-28.webm",
+      "sha256": "2246f4f1881b551dae7732e651e0b3bdaee0130ed3b7e151cf0f4b0da864801f"
+    },
+    "ft": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/f/f6/Marianna_Tolo-lancer_franc-Open_LFB_2014.ogv",
+      "sha256": "cf9ae73dcfd468b84e5874a06867cc457009eac4571de5bde9af404d57bb6cc9"
+    },
+    "fr4": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/b/bc/Ain_Star_Game_2019_-_ASVEL_-_%C3%89lan_sportif_chalonnais_-_4.webm",
+      "sha256": "651ba5762ac1deaed4d3d8dc1193cde282829517828f60017ab8a8c427d1d49c"
+    },
+    "game": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/3/30/Indiana_Legends_Versus_Indiana_Lyons%2C_20240224_183141_%28165%29_%28165%29.webm",
+      "sha256": "a0efebc2a31a793b70cb80e8c7fcff610658df6818f734d2e8ff2af0b0edb845"
+    },
+    "drill": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/3/35/Basketball-Basic_Types_of_Dribbling.webm",
+      "sha256": "1a592d92d8359729b679067977b295526fa376a9b15f92d3d7be3671941aa023"
+    },
+    "fr2": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/af/ASVEL-Gravelines_-_2018-04-28_-_2.webm",
+      "sha256": "202d869bf2b238923629607e3ae0e9a8f40d597bf9dc8fee0ec1a84c6605989d"
+    }
+  },
+  "cases": [
+    {
+      "id": "three-a",
+      "source": "fr",
+      "start": 34,
+      "end": 91,
+      "crop": "420:650:1050:256",
+      "category": "Three-pointer",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {
+        "Ball lift": 22,
+        "Takeoff": 34,
+        "Release": 39,
+        "Landing": 46
+      },
+      "absent": []
+    },
+    {
+      "id": "three-b",
+      "source": "fr",
+      "start": 267,
+      "end": 331,
+      "crop": "330:662:1044:148",
+      "category": "Three-pointer",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {
+        "Ball lift": 24,
+        "Release": 35
+      },
+      "absent": []
+    },
+    {
+      "id": "three-c",
+      "source": "fr",
+      "start": 438,
+      "end": 495,
+      "crop": "340:650:1190:188",
+      "category": "Three-pointer",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {
+        "Ball lift": 26,
+        "Takeoff": 44,
+        "Release": 44,
+        "Landing": 49
+      },
+      "absent": []
+    },
+    {
+      "id": "free-a",
+      "source": "ft",
+      "start": 0,
+      "end": 81,
+      "crop": "530:808:1000:264",
+      "category": "Free throw",
+      "view": "Left",
+      "hand": "Right",
+      "frames": {
+        "Ball lift": 35,
+        "Release": 54
+      },
+      "absent": [
+        "Takeoff",
+        "Jump apex",
+        "Landing"
+      ]
+    },
+    {
+      "id": "free-b",
+      "source": "fr4",
+      "start": 0,
+      "end": 39,
+      "crop": "550:916:1130:54",
+      "category": "Free throw",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {
+        "Release": 14
+      },
+      "absent": [
+        "Takeoff",
+        "Jump apex",
+        "Landing"
+      ]
+    },
+    {
+      "id": "mid-a",
+      "source": "game",
+      "start": 274,
+      "end": 354,
+      "crop": "590:824:606:120",
+      "category": "Mid-range",
+      "view": "Left",
+      "hand": "Right",
+      "frames": {
+        "Ball lift": 34,
+        "Takeoff": 45,
+        "Release": 51,
+        "Landing": 54
+      },
+      "absent": []
+    },
+    {
+      "id": "dribble",
+      "source": "drill",
+      "start": 324,
+      "end": 374,
+      "crop": "720:540:20:0",
+      "category": "No shot",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {},
+      "absent": [
+        "Ball lift",
+        "Release"
+      ]
+    },
+    {
+      "id": "pass-only",
+      "source": "fr2",
+      "start": 70,
+      "end": 136,
+      "crop": "740:820:1080:250",
+      "category": "No shot",
+      "view": "Left",
+      "hand": "Right",
+      "frames": {},
+      "absent": [
+        "Ball lift",
+        "Release"
+      ]
+    }
+  ]
+}

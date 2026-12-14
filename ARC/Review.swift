@@ -91,6 +91,22 @@ struct Review: View {
             controls
             if angle != .hands {
                 trackingPanel
+                if let review = clip.wristReviews[hand], clip.marks[.lift] == nil || clip.marks[.release] == nil {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Review wrist motion", systemImage: "hand.raised").font(.subheadline.bold())
+                        Text("Check the player and ball. Step to the correct frame, then tap Mark here. These shortcuts are excluded from your report.")
+                            .font(.caption)
+                        HStack {
+                            if clip.marks[.lift] == nil {
+                                Button("Wrist rising") { inspect(.lift, review.rise) }
+                            }
+                            if clip.marks[.release] == nil {
+                                Button("Wrist high") { inspect(.release, review.high) }
+                            }
+                        }.buttonStyle(.bordered)
+                    }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Palette.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+                }
                 Toggle("Show tracked joints", isOn: $skeleton).toggleStyle(.switch)
                 if angle.isSide {
                     let pose = clip.current.pose(hand)
@@ -179,6 +195,13 @@ struct Review: View {
             }
             playing = false
         }
+    }
+
+    private func inspect(_ event: Moment, _ index: Int) {
+        playing = false
+        invalid = false
+        moment = event
+        clip.index = index
     }
 
     private var trackingPanel: some View {

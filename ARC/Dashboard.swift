@@ -199,9 +199,10 @@ struct Dashboard: View {
             Text(profile == nil ? "YOUR MEASUREMENTS" : "SHARED MEASUREMENTS")
                 .font(.caption.monospaced().bold()).tracking(1.3).foregroundStyle(Palette.orange)
             HStack(alignment: .firstTextBaseline) {
-                Text(String(profile == nil ? shot.readings.count : report.rows.count))
+                let count = profile == nil ? shot.readings.count : report.rows.count
+                Text(String(count))
                     .font(.system(size: 54,weight: .bold, design: .rounded))
-                Text("metrics").font(.title3)
+                Text(count == 1 ? "metric" : "metrics").font(.title3)
             }
             if shot.readings.isEmpty {
                 Text("No reliable measurements yet. Review the low point, lift and release markers.")

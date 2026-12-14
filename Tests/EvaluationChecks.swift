@@ -98,8 +98,16 @@ extension Checks {
         do { try library.save(late, as: "Style A"); fatalError("Duplicate accepted") } catch LibraryError.duplicate {}
         do { try library.save(sample(view: .hands), as: "Hands"); fatalError("Empty shot accepted") } catch LibraryError.empty {}
         try library.save(sample(type: .freeThrow), as: "Style A")
+        let threeID = try library.save(sample(type: .threePoint), as: "Style A")
         let loaded = ReferenceLibrary(file: file)
-        precondition(loaded.profiles.count == 2)
+        precondition(loaded.profiles.count == 3)
+        let threes = loaded.profiles.first { $0.id == threeID }!
+        let three = sample(lift: 16, type: .threePoint)
+        precondition(Report(shot: three, profile: threes).rows.count == 12)
+        precondition(Report(shot: sample(type: .freeThrow), profile: threes).rows.isEmpty)
+        precondition(Report(shot: three, profile: solo).rows.isEmpty)
+        try loaded.remove(threeID)
+        print("PASS · three-point profiles reload and stay separate from free throws and form shots")
         let merged = loaded.profiles.first { $0.id == id }!
         precondition(merged.shots.count == 3)
         precondition(merged.samples(for: late).count == 2)

@@ -223,6 +223,14 @@ struct Tracking: Sendable {
         let held = points.indices.filter { $0 < (release ?? points.count) && points[$0].held }
         guard let peak = held.min(by: { points[$0].y < points[$1].y }) else { return marks }
         let high = points[peak]
+        // A dribble can rise several radii while still below the chest.
+        // Without a confirmed release require a held ball at shoulder height.
+        if release == nil && !held.contains(where: { j in
+            let p = points[j]
+            guard abs(p.time-high.time) < 0.15,
+                  let shoulder = frames[p.i].pose(hand).points[.shoulder] else { return false }
+            return p.y <= shoulder.y + p.ball.radius
+        }) { return marks }
         var bottom = peak
         for j in (0..<peak).reversed() {
             let p = points[j]

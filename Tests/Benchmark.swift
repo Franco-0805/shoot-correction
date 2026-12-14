@@ -40,7 +40,16 @@ enum Benchmark {
         var errorDescription: String? { reason }
     }
 
-    static func run(_ url: URL) async throws {
+    struct Prediction: Codable {
+        let file: String
+        let frames: Int
+        let modelFrames: Int
+        let timesMS: [String:Double]
+        let wristFrames: [Int]?
+    }
+
+    static func run(_ url: URL, output: URL? = nil) async throws {
+        var predictions = [Prediction]()
         let cases = try JSONDecoder().decode([Case].self,from: Data(contentsOf: url))
         guard !cases.isEmpty else { throw Invalid(reason: "Expected at least one annotated clip.") }
         let folder = url.deletingLastPathComponent()
@@ -84,11 +93,22 @@ enum Benchmark {
                 }
             }
             processed += clip.frames.count
-            modelFrames += clip.frames.filter { $0.ranModel }.count
+            let coverage = clip.frames.filter { $0.ranModel }.count
+            modelFrames += coverage
+            let times = Dictionary(uniqueKeysWithValues: clip.marks.map { event, i in
+                (event.rawValue, clip.frames[i].seconds * 1000)
+            })
+            let review = clip.wristReviews[c.hand].map { [$0.rise, $0.high] }
+            predictions.append(Prediction(file: source.lastPathComponent, frames: clip.frames.count,
+                                          modelFrames: coverage, timesMS: times, wristFrames: review))
             for event in Moment.allCases where present.contains(event.rawValue) || absent.contains(event.rawValue) {
-                let ms = clip.marks[event].map { clip.frames[$0].seconds*1000 }
-                audits[event,default: EventAudit()].score(actual: ms, expectedMS: c.timesMS[event.rawValue])
+                audits[event,default: EventAudit()].score(actual: times[event.rawValue], expectedMS: c.timesMS[event.rawValue])
             }
+        }
+        if let output {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(predictions).write(to: output, options: .atomic)
         }
         print("Clips: \(seen.count), Core ML frames: \(modelFrames)/\(processed)")
         print("event,hits,expected,mean_absolute_ms,signed_bias_ms,false_positives,absent")

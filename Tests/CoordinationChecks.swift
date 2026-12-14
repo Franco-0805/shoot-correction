@@ -66,6 +66,14 @@ extension Checks {
         precondition(selected.allSatisfy { $0.right.points[.hip]?.x == 0.40 })
         for i in clutter.indices { clutter[i].candidates = [] }
         precondition(Shooter.resolve(clutter).allSatisfy { $0.right.points.isEmpty })
+        // A spectator entering mid-shot must not erase the shooter's ball-free track.
+        let spectator = BodyCandidate(left: clutter[0].left, right: Pose(
+            points: clutter[0].right.points.mapValues { CGPoint(x: $0.x+0.4, y: $0.y) }, aspect: 1))
+        for i in clutter.indices {
+            let shooter = BodyCandidate(left: clutter[i].left, right: clutter[i].right)
+            clutter[i].people = (8...28).contains(i) ? (i%2 == 0 ? [spectator,shooter] : [shooter,spectator]) : [shooter]
+        }
+        precondition(Shooter.resolve(clutter).allSatisfy { $0.right.points[.hip]?.x == 0.40 })
         print("PASS · motion peaks, unequal timestamps, flat motion, spikes, gaps, view gating, pace and shooter continuity")
     }
 }

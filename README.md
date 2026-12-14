@@ -1,4 +1,4 @@
-# Shoot Correction · ARC 0.7
+# Shoot Correction · ARC 0.8
 
 An on-device SwiftUI shot review tool for iPhone with a macOS preview. Import a single shot and a reference, inspect a ball trajectory, and compare synchronized frames across 12 editable landmarks.
 
@@ -14,21 +14,21 @@ From the project root, fetch the model once before building either target.
 
 - **Model** — The first command fetches [YOLOv3Int8LUT from Apple](https://developer.apple.com/machine-learning/models/) (62.2 MB) and verifies SHA-256. The weights are excluded from Git. The app compiles the local model on first use, with no runtime download. If the model is missing or inference fails, the affected frames use color and motion only. Check **Core ML + motion** above the tracking controls. See [model notes](Models/README.md).
 - **Mac** — Use Swift 6 and macOS 14 or newer. Open the locally signed `ARC Preview.app` after building. Quit an older preview before launching the new one.
-- **iPhone** — After fetching the model, open `ARC.xcodeproj` in Xcode, select the ARC scheme, then use an iPhone simulator or configure signing for a device. The iOS 17 target has a placeholder bundle ID. The Debug build launched on an iPhone 16 simulator running iOS 18.4. Physical-device performance is unverified.
+- **iPhone** — After fetching the model, open `ARC.xcodeproj` in Xcode, select the ARC scheme, then use an iPhone simulator or configure signing for a device. The iOS 17 target has a placeholder bundle ID. The iPhone 16 simulator on this Mac (iOS 18.4) returned Vision error 9 for body pose detection. [Debug preview instructions](Tests/Training/README.md) cover replaying raw Mac poses in Simulator. Physical-device performance is unverified.
 - **Web** — `index.html` is the original interface concept with simulated results. It does not run the Swift engine.
 
 ## Review a shot
 
 1. Film a normal-speed clip (0.5–8 s) from a fixed position. Include one player, a brief steady hold, the ball, both feet and the landing. Start with a well-lit side view. Full-body clips are analyzed independently. The hands close-up is for visual review.
 2. Select a shot type (form shot, free throw, three-pointer, catch & shoot or pull-up), camera angle and shooting hand. Choose **Three-pointer** for both attempts to keep them separate from other profiles. The app does not detect the three-point line. Each type and view has its own clip slots. Import the clip. A white ring and dashed trail show the estimated ball position and recent motion. Missing detections leave gaps. The overlay can be hidden.
-3. Tap any marker on **Shot timeline** to jump to that sampled frame. Events appear in observed time order. Scrub or step through nearby frames and use **Move here** to correct an estimate. Use **Unmarked events** to select missing landmarks and **Restore estimate** to reapply a suggestion. If a marker is missing, **Review wrist motion** may offer navigation shortcuts. Verify the player and ball before using **Mark here**. Passes and pump fakes can also trigger these shortcuts. Switching the shooting hand recalculates estimates and preserves manual edits.
+3. Tap any marker on **Shot timeline** to jump to that sampled frame. Events appear in observed time order. Scrub or step through nearby frames and use **Mark here** to confirm or correct an estimate. Use **Move here** to change a manual marker. Use **Unmarked events** to select missing landmarks and **Restore estimate** to reapply a suggestion. If a marker is missing, **Review wrist motion** may offer navigation shortcuts. Verify the player and ball before using **Mark here**. Passes and pump fakes can also trigger these shortcuts. Switching the shooting hand recalculates estimates and preserves manual edits.
 4. Import a reference from the same angle. In **Compare shots**, select an event and scrub both clips up to 300 ms before or after it. Each column shows the nearest available frame and actual offset. Timing differences subtract the reference interval from yours.
 
 ## How to read the estimates
 
-The detector combines general-purpose COCO sports-ball boxes with orange, round image regions. Motion continuity, projected size and proximity to the shooting wrist help select one trajectory. Different types of balls, other people, similar objects, occlusion and camera movement can confuse it. Vision estimates 2D joint positions. Projected angles are displayed only for side views.
+The detector combines general-purpose COCO sports-ball boxes with orange, round image regions. A constant-velocity Kalman filter helps link observations using their timestamps. Predictions alone never create a ball observation. If the first pass cannot establish a lift-to-release interval of at least 250 ms, a small basketball classifier searches near the hands and above them. It compares image patches with nearby frames to reduce confusion with stationary objects. Different types of balls, other people, similar objects, occlusion and camera movement can confuse it. Vision estimates 2D joint positions. Projected angles are displayed only for side views.
 
-When multiple people appear, ARC looks for repeated ball proximity to either wrist, then tracks the selected shoulders and hips forward and backward. Ambiguous matches can leave gaps. Crossings, passes and multiple balls can still cause a switch. Review the selected frames before drawing conclusions.
+When multiple people appear, ARC tracks shoulders and hips across frames even if the ball disappears. It ranks tracks by visibility, possession and overhead motion. Ambiguous matches can leave gaps. Crossings, passes and multiple balls can still cause a switch. Review the selected frames before drawing conclusions.
 
 | Landmark | Evidence used |
 | --- | --- |
@@ -40,7 +40,7 @@ When multiple people appear, ARC looks for repeated ball proximity to either wri
 | Set point | High held ball with a bent arm just before extension |
 | Arm extension | Increasing projected elbow angle |
 | Takeoff | Both ankles rise above their pre-jump baselines |
-| Release | Increasing separation between ball and wrist above shoulder level |
+| Release | Growing ball-to-wrist separation above the shoulder. A fallback uses the end of the upward reach with recent possession and two rising ball observations |
 | Follow-through | Elevated wrist and extended elbow across consecutive frames |
 | Jump apex | Highest observed airborne hip position with evidence of descent |
 | Landing | Ankle returns to its baseline after flight |
@@ -72,6 +72,8 @@ The analysis requires at least seven frames spanning 180–1800 ms, no gap above
 
 Clips and markers clear on quit. Named profiles persist in Application Support under `ARC-ShotStudio/profiles-v1.json`. This file contains the profile name, type, camera position, hand, content IDs and numeric readings with sampling and marker metadata. It contains no video, images or source paths. **Library** can delete an entire profile. Use clips you have permission to use. No videos are uploaded for inference.
 
+**Assisted estimates** appear when a timing marker relies on supplemental ball tracking. Check the frame on the timeline and tap **Mark here** to confirm or correct it. Until then, directly affected readings are descriptive only. An unconfirmed assisted release also disables movement sequence analysis and pace adjustment.
+
 ## Validation
 
 `./scripts/mac.sh test` runs synthetic full-body joint and ball tracks for left- and right-handed shots, checks partial and grounded shots, manual overrides, frame synchronization and a rotated video with a moving ball, occlusion and a stationary distractor. It checks all twelve report metrics, scaling invariance, comparison exclusions, duplicate imports, local persistence, deletion and corrupt-file protection. With the model present it also exercises Core ML on decoded frames. The video tests require access to macOS video services.
@@ -95,7 +97,9 @@ The first command tests the free throw, jump shot and a crop of the same free th
 
 ### Frozen video evaluation
 
-Run `python3 scripts/holdout.py --check` with Python 3.9+, FFmpeg and the model installed. This verifies the source files, recreates eight clips, runs the Swift pipeline, and writes per-event and per-shot results under `.build/v07`. See the [0.7 findings and sources](Tests/Holdout/README.md). Automatic release was missed on all three three-pointers in this small sample. Wrist navigation is excluded from scoring. After preparing both sets of samples, rebuild with `ARC_TEST_CLIPS=1 ./scripts/mac.sh` to include a three-point example in the local Mac preview.
+Run `python3 scripts/holdout.py --check` with Python 3.9+, FFmpeg and the model installed. This verifies the source files, recreates eight clips, runs the Swift pipeline, and writes per-event and per-shot results under `.build/v07`. See the [0.7 findings and sources](Tests/Holdout/README.md). Version 0.8 recovered three assisted releases in this development set. One free throw and one mid-range shot still have no release estimate. Wrist navigation is excluded from scoring. After preparing both sets of samples, rebuild with `ARC_TEST_CLIPS=1 ./scripts/mac.sh` to include a three-point example in the local Mac preview.
+
+Run `python3 scripts/solo-test.py --check` for four solo attempts, each tested with two framings. [0.8 measurements, source credits and training instructions](Tests/Training/README.md) detail the remaining errors and which clips were used for tuning. Both evaluation scripts support `--offline` after the first download. Run `python3 -B -m unittest discover -s Tests/Holdout -v` to check scoring and regression detection without video decoding.
 
 ### Evaluating independently labeled clips
 

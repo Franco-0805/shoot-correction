@@ -196,6 +196,12 @@ struct Dashboard: View {
 
     private func summary(_ report: Report, _ profile: PlayerProfile?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            #if targetEnvironment(simulator) && DEBUG
+            if clip.current.replayedPose {
+                Label("Simulator preview · Poses from Mac", systemImage: "desktopcomputer")
+                    .font(.caption.bold())
+            }
+            #endif
             Text(profile == nil ? "YOUR MEASUREMENTS" : "SHARED MEASUREMENTS")
                 .font(.caption.monospaced().bold()).tracking(1.3).foregroundStyle(Palette.orange)
             HStack(alignment: .firstTextBaseline) {
@@ -267,7 +273,11 @@ struct Dashboard: View {
                 }
             }
             HStack {
-                Text((match?.hasAuto ?? item.automatic) ? "Includes auto markers" : "Manual markers")
+                if item.assisted == true {
+                    Text("Assisted estimate · Verify in timeline")
+                } else {
+                    Text((match?.hasAuto ?? item.automatic) ? "Includes auto markers" : "Manual markers")
+                }
                 Spacer()
                 if let match, match.evidence != .uncertain { Text("Band ±" + item.metric.format(match.tolerance)) }
             }.font(.caption).foregroundStyle(.secondary)

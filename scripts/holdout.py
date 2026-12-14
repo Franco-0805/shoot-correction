@@ -41,10 +41,10 @@ def validate(spec):
         ids.add(key)
 
 
-def prepare(spec, offline):
-    CACHE.mkdir(exist_ok=True, parents=True)
+def prepare(spec, offline, folder=CACHE):
+    folder.mkdir(exist_ok=True, parents=True)
     for name, src in spec["sources"].items():
-        original = CACHE / name
+        original = folder / name
         path = original
         if not original.exists():
             if offline:
@@ -63,11 +63,11 @@ def prepare(spec, offline):
         filters = (f"fps={fps},trim=start_frame={c['start']}:end_frame={c['end']},"
                    f"setpts=PTS-STARTPTS,crop={c['crop']},setsar=1")
         subprocess.run([os.environ.get("FFMPEG", "ffmpeg"), "-nostdin", "-v", "error", "-y",
-                        "-i", CACHE / c["source"], "-an", "-map_metadata", "-1", "-vf", filters,
-                        "-c:v", "libx264", "-crf", "15", "-pix_fmt", "yuv420p", CACHE / movie], check=True)
+                        "-i", folder / c["source"], "-an", "-map_metadata", "-1", "-vf", filters,
+                        "-c:v", "libx264", "-crf", "15", "-pix_fmt", "yuv420p", folder / movie], check=True)
         labels.append(dict(file=movie, view=c["view"], hand=c["hand"], absent=c["absent"],
                            timesMS={k: v*1000/fps for k, v in c["frames"].items()}))
-    path = CACHE / "labels.json"
+    path = folder / "labels.json"
     path.write_text(json.dumps(labels, indent=2) + "\n")
     return path
 
@@ -100,7 +100,7 @@ def score(spec, predictions):
 def report(spec, predictions):
     rows = score(spec, predictions)
     cases = spec["cases"]
-    lines = ["# ARC 0.7 · Video evaluation", "",
+    lines = ["# ARC · 0.7 video set", "",
              f"{len(cases)} clips · {sum(p['frames'] for p in predictions)} frames with Core ML · "
              f"±{spec['toleranceFrames']} frames at {spec['fps']} fps", "",
              "Misses stay in the timing denominator. Errors use detections only. Positive bias means late.",
@@ -146,7 +146,7 @@ def main():
     parser.add_argument("--offline", action="store_true")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--prepare-only", action="store_true")
-    mode.add_argument("--check", action="store_true", help="Fail on regression from the reviewed replay")
+    mode.add_argument("--check", action="store_true", help="Fail on regression from the 0.7 or 0.8 replay")
     args = parser.parse_args()
     os.chdir(ROOT)
     os.environ["LC_ALL"] = "C"
@@ -165,8 +165,10 @@ def main():
     output.write_text(report(spec, predictions))
     print(output.read_text().split("## Individual")[0], output)
     if args.check:
-        reference = json.loads((DATA / "replay.json").read_text())
-        failures = regressions(score(spec, reference), score(spec, predictions))
+        current = score(spec, predictions)
+        references = [DATA / "replay.json", ROOT / "Tests/Training/regression.json"]
+        failures = {key for path in references
+                    for key in regressions(score(spec, json.loads(path.read_text())), current)}
         if failures:
             raise SystemExit(f"Regressions: {failures}")
 

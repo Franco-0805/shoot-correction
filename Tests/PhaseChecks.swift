@@ -65,6 +65,42 @@ extension Checks {
             clip.track(hand: hand)
             precondition(clip.marks[.lift] == 9 && clip.marks[.release] == 27 && clip.marks[.follow] == nil)
         }
+        var gap = jumpShot()
+        for i in 13...14 { gap[i].candidates = [] }
+        let observed = Tracking.analyze(gap, hand: .right).path
+        precondition(observed[12] != nil && observed[15] != nil)
+        precondition(observed[13] == nil && observed[14] == nil)
+
+        var supplemental = jumpShot()
+        for i in supplemental.indices where !supplemental[i].candidates.isEmpty {
+            supplemental[i].candidates[0].source = .patch
+        }
+        var estimate = Clip(frames: supplemental)
+        estimate.track(hand: .right)
+        precondition(estimate.tracking.assisted.contains(.release))
+        let unconfirmed = ShotSummary(estimate, hand: .right, view: .right, type: .threePoint)
+        let timing = unconfirmed.reading(.liftDuration)!
+        precondition(timing.assisted == true && timing.sensitivity == nil && unconfirmed.coordination == nil)
+        for event in [Moment.lift, .release] {
+            estimate.index = estimate.marks[event]!
+            precondition(estimate.mark(event))
+        }
+        let reviewed = ShotSummary(estimate, hand: .right, view: .right, type: .threePoint)
+        let confirmed = reviewed.reading(.liftDuration)!
+        precondition(confirmed.sensitivity != nil && !confirmed.automatic && confirmed.assisted == false)
+
+        let held = Dictionary(uniqueKeysWithValues: (0...24).map { ($0, supplemental[$0].candidates[0]) })
+        supplemental[25].candidates = [Ball(center: CGPoint(x: 0.59, y: 0.058), radius: 0.04, quality: 1.4, source: .patch)]
+        supplemental[26].candidates = [Ball(center: CGPoint(x: 0.63, y: 0.012), radius: 0.04, quality: 1.4, source: .patch)]
+        func flight() -> [(Int,Ball)]? {
+            PhaseDetector(frames: supplemental, hand: .right, path: held).flight(at: 24)
+        }
+        precondition(flight()?.map { $0.0 } == [25,26])
+        supplemental[26].candidates = supplemental[25].candidates
+        precondition(flight() == nil)
+        supplemental[26].candidates = []
+        precondition(flight() == nil)
+        print("PASS · observed flight, gaps and assisted markers before and after confirmation")
         // Two erroneous wrist positions briefly separate and then return.
         let transient = jumpShot().enumerated().map { i, frame -> Sample in
             var p = frame.right

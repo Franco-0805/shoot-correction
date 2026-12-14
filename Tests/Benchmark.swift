@@ -46,6 +46,10 @@ enum Benchmark {
         let modelFrames: Int
         let timesMS: [String:Double]
         let wristFrames: [Int]?
+        let assisted: [String]
+        let poseFrames: Int
+        let wristCount: Int
+        let pathFrames: Int
     }
 
     static func run(_ url: URL, output: URL? = nil) async throws {
@@ -69,6 +73,9 @@ enum Benchmark {
             let source = folder.appendingPathComponent(c.file)
             let clip = try await Video.analyze(source, view: c.view, hand: c.hand,
                                                detector: detector, useBundled: false) { _ in }
+            guard !clip.frames.allSatisfy({ $0.poseFailed }) else {
+                throw Invalid(reason: "Vision failed on every frame of case \(offset+1).")
+            }
             guard seen.insert(clip.id).inserted else { throw Invalid(reason: "Duplicate movie.") }
             guard c.timesMS.values.allSatisfy({ $0 <= clip.frames.last!.seconds*1000+100 }) else {
                 throw Invalid(reason: "Event beyond clip duration in case \(offset+1).")
@@ -100,7 +107,11 @@ enum Benchmark {
             })
             let review = clip.wristReviews[c.hand].map { [$0.rise, $0.high] }
             predictions.append(Prediction(file: source.lastPathComponent, frames: clip.frames.count,
-                                          modelFrames: coverage, timesMS: times, wristFrames: review))
+                                          modelFrames: coverage, timesMS: times, wristFrames: review,
+                                          assisted: clip.automatic.intersection(clip.tracking.assisted).map(\.rawValue).sorted(),
+                                          poseFrames: clip.frames.filter { !$0.pose(c.hand).points.isEmpty }.count,
+                                          wristCount: clip.frames.filter { $0.pose(c.hand).points[.wrist] != nil }.count,
+                                          pathFrames: clip.tracking.path.count))
             for event in Moment.allCases where present.contains(event.rawValue) || absent.contains(event.rawValue) {
                 audits[event,default: EventAudit()].score(actual: times[event.rawValue], expectedMS: c.timesMS[event.rawValue])
             }

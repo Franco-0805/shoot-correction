@@ -89,6 +89,7 @@ struct Reading: Codable {
     // Nil for an ambiguous frame or a legacy snapshot. No interpolation.
     var sensitivity: Double? = nil
     var cycleMS: Double? = nil
+    var assisted: Bool? = nil
 }
 
 struct ShotSummary: Codable, Identifiable {
@@ -102,10 +103,11 @@ struct ShotSummary: Codable, Identifiable {
 
     init(_ clip: Clip, hand: Hand, view: Viewpoint, type: ShotType) {
         self.id = clip.id
-        coordination = Coordination(clip, hand: hand, view: view)
         self.hand = hand
         self.view = view
         self.type = type
+        let pending = clip.automatic.intersection(clip.tracking.assisted)
+        coordination = pending.contains(.release) ? nil : Coordination(clip, hand: hand, view: view)
         readings = Metric.allCases.compactMap { metric in
             guard view != .hands, let i = clip.marks[metric.event] else { return nil }
             let auto = clip.automatic.contains(metric.event)
@@ -122,14 +124,17 @@ struct ShotSummary: Codable, Identifiable {
                 let radius = gaps.reduce(0.0) { $0 + ($1.max() ?? 0)/2 }
                 let supported = gaps.allSatisfy { $0.count == 2 } && largest <= 100.001
                 var cycle: Double?
-                if metric != .apexOffset, let down = clip.marks[.down], let release = clip.marks[.release],
+                if metric != .apexOffset, !pending.contains(.release),
+                   let down = clip.marks[.down], let release = clip.marks[.release],
                    let duration = clip.milliseconds(from: .down, to: .release),
                    duration >= 250, down > 0, release+1 < clip.frames.count,
                    (down-1...release).allSatisfy({ clip.frames[$0+1].seconds-clip.frames[$0].seconds <= 0.100001 }) {
                     cycle = Double(duration)
                 }
+                let assisted = pending.contains(start) || pending.contains(end)
                 return Reading(metric: metric, value: Double(delta), automatic: auto || clip.automatic.contains(start),
-                               samplingMS: largest, sensitivity: supported ? radius : nil, cycleMS: cycle)
+                               samplingMS: largest, sensitivity: supported && !assisted ? radius : nil,
+                               cycleMS: cycle, assisted: assisted)
             }
             func measure(_ index: Int) -> Double? {
                 let pose = clip.frames[index].pose(hand)
@@ -156,8 +161,10 @@ struct ShotSummary: Codable, Identifiable {
             // sensitive to a single pose estimate to support a coaching cue.
             let limit: Double = metric.group == .path ? 24 : 16
             let spike = changes.count == 2 && changes[0]*changes[1] > 0 && changes.allSatisfy { abs($0) > limit }
+            let assisted = pending.contains(metric.event)
             return Reading(metric: metric, value: value, automatic: auto, samplingMS: 0,
-                           sensitivity: changes.count == 2 && !spike ? changes.map(abs).max() : nil)
+                           sensitivity: changes.count == 2 && !spike && !assisted ? changes.map(abs).max() : nil,
+                           assisted: assisted)
         }
     }
 }

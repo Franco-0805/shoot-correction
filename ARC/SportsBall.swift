@@ -69,6 +69,7 @@ final class SportsBall {
 }
 
 enum BallSource: String, Sendable {
+    case patch = "Basketball patch"
     case color = "Color + shape"
     case model = "Core ML"
     case both = "Core ML + color"

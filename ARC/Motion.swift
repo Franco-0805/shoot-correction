@@ -61,12 +61,12 @@ enum Moment: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-enum Joint: CaseIterable, Sendable {
+enum Joint: String, Codable, CaseIterable, Sendable {
     case shoulder, elbow, wrist, hip, knee, ankle
     static let edges: [(Joint,Joint)] = [(.shoulder,.elbow),(.elbow,.wrist),(.shoulder,.hip),(.hip,.knee),(.knee,.ankle)]
 }
 
-struct Pose: Sendable {
+struct Pose: Codable, Sendable {
     // Coordinates are fractions of the upright frame, measured from top left.
     var points: [Joint: CGPoint]
     let aspect: Double
@@ -89,6 +89,10 @@ struct Sample: Sendable {
     var candidates: [Ball] = []
     var ranModel = false
     var people: [BodyCandidate] = []
+    var poseFailed = false
+    #if (targetEnvironment(simulator) && DEBUG) || ARC_TESTS
+    var replayedPose = false
+    #endif
     func pose(_ hand: Hand) -> Pose { hand == .right ? right : left }
 }
 

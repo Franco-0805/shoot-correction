@@ -171,3 +171,91 @@ struct PhaseDetector {
         marks[.apex] = peak
     }
 }
+
+extension PhaseDetector {
+    /// Locate wrist braking after a bent-to-extended reach. A wrist peak alone
+    /// is never sufficient evidence for an automatic shot marker.
+    func reach() -> Int? {
+        for i in frames.indices {
+            guard let unit = torso(i), let w = pose(i).points[.wrist],
+                  let s = pose(i).points[.shoulder], let elbow = pose(i).elbow,
+                  s.y-w.y > 0.50*unit, elbow > 90 else { continue }
+            let lead = window(i,0.30,0).filter { $0 < i }
+            let tail = window(i,0,0.14).filter { $0 > i }
+            let nearby = window(i,0.09,0.09).compactMap { pose($0).points[.wrist]?.y }
+            guard nearby.count >= 3, nearby.min() == w.y,
+                  lead.contains(where: { j in
+                      guard let prior = pose(j).points[.wrist], let angle = pose(j).elbow else { return false }
+                      return prior.y-w.y > 0.45*unit && elbow-angle > 20
+                  }),
+                  tail.filter({ j in
+                      guard let wrist = pose(j).points[.wrist], let shoulder = pose(j).points[.shoulder] else { return false }
+                      return shoulder.y-wrist.y > 0.35*unit
+                  }).count >= 2 else { continue }
+            return i
+        }
+        return nil
+    }
+
+    /// A held ball must be visible on the way up. Find two observed, rising
+    /// boxes separating from the wrist, even if the global path followed a
+    /// hand or a bystander instead. Never treat a Kalman forecast as a box.
+    func flight(at peak: Int) -> [(Int,Ball)]? {
+        guard let unit = torso(peak), let wrist = pose(peak).points[.wrist] else { return nil }
+        let recent = window(peak,0.32,0).filter { $0 < peak && held($0) }
+        guard recent.count >= 3, let last = recent.last, time(peak)-time(last) <= 0.14 else { return nil }
+        let aspect = pose(peak).aspect
+        var best: [(Int,Ball)]?
+        var score = -Double.infinity
+        let span = window(peak,0.04,0.14)
+        for i in span {
+            guard let wi = pose(i).points[.wrist] else { continue }
+            for a in frames[i].candidates {
+                let start = a.distance(to: wi, aspect: aspect)
+                guard (0.11...0.33).contains(a.radius/unit),
+                      start > 1.9*a.radius, start < 1.15*unit, wi.y-a.center.y > 0.26*unit else { continue }
+                for j in span where j > i && near(i,j) {
+                    guard let wj = pose(j).points[.wrist] else { continue }
+                    for b in frames[j].candidates {
+                        let gap = b.distance(to: wj,aspect: aspect)
+                        let travel = a.distance(to: b.center,aspect: aspect)
+                        let rise = a.center.y - b.center.y
+                        guard (0.11...0.33).contains(b.radius/unit),
+                              (0.62...1.6).contains(b.radius/a.radius),
+                              gap > max(0.63*unit,start+0.15*unit), rise > 0.15*unit,
+                              rise > 0.4*travel, travel < 1.1*unit,
+                              b.center.y < wrist.y-0.48*unit else { continue }
+                        let dx = (a.center.x-wrist.x)*aspect, dy = a.center.y-wrist.y
+                        let alignment = (dx*(b.center.x-a.center.x)*aspect-dy*rise)/(hypot(dx,dy)*travel)
+                        guard alignment > 0.55 else { continue }
+                        let value = a.quality+b.quality+alignment-abs(time(i)-time(peak))*8
+                        if value > score { score = value; best = [(i,a),(j,b)] }
+                    }
+                }
+            }
+        }
+        return best
+    }
+
+    /// Recover the start of the gather across short ball occlusions. The wrist
+    /// must accelerate from below the shoulder and the observed ball must rise.
+    func gather(before release: Int) -> Int? {
+        guard let unit = torso(release) else { return nil }
+        let lead = window(release,0.8,0).filter { $0 < release }
+        for i in lead.reversed() {
+            guard i > 0, near(i,i-1), let prior = pose(i-1).points[.wrist],
+                  let now = pose(i).points[.wrist], let shoulder = pose(i).points[.shoulder],
+                  prior.y-shoulder.y > 0.25*unit, prior.y-now.y > 0.03*unit else { continue }
+            let before = window(i-1,0.10,0).compactMap { pose($0).points[.wrist]?.y }
+            guard before.count >= 2, prior.y >= before.max()! - 0.045*unit else { continue }
+            let early = window(i,0.10,0.04).filter(held)
+            let after = window(i,0,0.24).filter { $0 < release && held($0) }
+            guard let bottom = early.compactMap({ path[$0]?.center.y }).max(), after.count >= 3,
+                  let high = after.compactMap({ path[$0]?.center.y }).min(),
+                  bottom-high > 0.45*unit,
+                  after.contains(where: { prior.y-(pose($0).points[.wrist]?.y ?? prior.y) > 0.45*unit }) else { continue }
+            return i
+        }
+        return nil
+    }
+}

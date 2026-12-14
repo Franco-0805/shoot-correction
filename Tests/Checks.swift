@@ -5,6 +5,18 @@ import ImageIO
 @main
 struct Checks {
     static func main() async throws {
+        #if ARC_TESTS
+        if CommandLine.arguments.dropFirst().first == "--export-poses" {
+            guard CommandLine.arguments.count == 4 else { exit(2) }
+            let movie = URL(fileURLWithPath: CommandLine.arguments[2])
+            let frames = try await Video.decode(movie, detect: true, network: nil) { _ in }
+            guard frames.contains(where: { !$0.people.isEmpty }) else { throw ImportFailure.unreadable }
+            let data = try JSONEncoder().encode(PoseReplay(movie: movie, frames: frames))
+            try data.write(to: URL(fileURLWithPath: CommandLine.arguments[3]), options: .atomic)
+            print("Exported raw Vision poses for", frames.count, "frames")
+            return
+        }
+        #endif
         if CommandLine.arguments.dropFirst().first == "--benchmark" {
             let args = CommandLine.arguments
             guard (3...4).contains(args.count) else {
@@ -84,6 +96,34 @@ struct Checks {
         try checkTracking(tracked)
         let replay = try await Video.analyze(moving, view: .left, useBundled: false) { _ in }
         precondition(replay.id == tracked.id && imported.id != tracked.id)
+        #if ARC_TESTS
+        var raw = jumpShot()
+        for i in raw.indices {
+            raw[i].people = [BodyCandidate(left: raw[i].left, right: raw[i].right)]
+        }
+        let encoded = try JSONEncoder().encode(PoseReplay(movie: moving, frames: raw))
+        let poses = try JSONDecoder().decode(PoseReplay.self, from: encoded)
+        var failed = raw
+        for i in failed.indices {
+            failed[i].people = []
+            failed[i].right.points = [:]
+            failed[i].candidates = []
+        }
+        poses.apply(to: &failed, movie: moving)
+        precondition(failed[0].people.isEmpty)
+        for i in failed.indices { failed[i].poseFailed = true }
+        poses.apply(to: &failed, movie: url)
+        precondition(failed[0].people.isEmpty)
+        var shifted = failed
+        shifted.swapAt(1, 2)
+        poses.apply(to: &shifted, movie: moving)
+        precondition(shifted[0].people.isEmpty)
+        poses.apply(to: &failed, movie: moving)
+        precondition(failed.allSatisfy { $0.replayedPose && $0.people.count == 1 && $0.candidates.isEmpty })
+        precondition(failed[20].right.points == raw[20].right.points)
+        precondition(Tracking.analyze(failed, hand: .right).suggestions.isEmpty)
+        print("PASS · pose replay checks native failure, movie digest and timestamps and cannot supply ball events")
+        #endif
         print("PASS · reimported movie identity and distinct movie exclusion")
         let file = URL(fileURLWithPath: "Models/YOLOv3Int8LUT.mlmodel")
         if FileManager.default.fileExists(atPath: file.path) {

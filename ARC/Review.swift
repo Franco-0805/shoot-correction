@@ -85,6 +85,20 @@ struct Review: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            #if targetEnvironment(simulator) && DEBUG
+            if clip.current.replayedPose {
+                Label("Simulator preview · Poses from Mac", systemImage: "desktopcomputer")
+                    .font(.caption.bold()).foregroundStyle(Palette.rust)
+            } else if clip.frames.allSatisfy({ $0.poseFailed }) {
+                Text("Body tracking unavailable in this simulator. Use the Mac preview or a physical iPhone to test posture.")
+                    .font(.footnote).foregroundStyle(Palette.rust)
+            }
+            #else
+            if clip.frames.allSatisfy({ $0.poseFailed }) {
+                Text("Body tracking failed. Mark the events manually or try reopening the clip.")
+                    .font(.footnote).foregroundStyle(Palette.rust)
+            }
+            #endif
             Still(frame: clip.current, hand: hand, skeleton: skeleton,
                   ball: showBall ? clip.tracking.path[clip.index] : nil, trail: trail)
                 .frame(maxWidth: .infinity, maxHeight: 370)
@@ -134,13 +148,17 @@ struct Review: View {
                 }
             }.pickerStyle(.menu)
             if clip.automatic.contains(moment) {
-                Label("Auto estimate · Check the frame", systemImage: "scope")
+                let assisted = clip.tracking.assisted.contains(moment)
+                Label(assisted ? "Assisted estimate · Verify the frame" : "Auto estimate · Check the frame", systemImage: "scope")
                     .font(.subheadline.bold()).foregroundStyle(Palette.rust)
                 if moment == .takeoff || moment == .landing {
                     Text("Estimated from ankle height. Check toe contact manually, especially during heel rise.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                if moment == .release {
+                if assisted {
+                    Text("The first pass had limited ball evidence. Check the ball and wrist before comparing times. Use Mark here to confirm or move the marker.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else if moment == .release {
                     Text("Estimated from the growing gap between ball and wrist. Fingertip contact can end earlier.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
@@ -157,7 +175,7 @@ struct Review: View {
                     playing = false
                     invalid = !clip.mark(moment)
                 } label: {
-                    Label(clip.marks[moment] == nil ? "Mark here" : "Move here", systemImage: "scope")
+                    Label(clip.marks[moment] == nil || clip.automatic.contains(moment) ? "Mark here" : "Move here", systemImage: "scope")
                         .font(.subheadline.bold()).foregroundStyle(Palette.rust)
                 }
                 Spacer()
@@ -235,7 +253,7 @@ struct Review: View {
                                 if let i = clip.marks[event] {
                                     Text(String(format: "%.3f s", clip.frames[i].seconds))
                                         .font(.title3.monospacedDigit().bold())
-                                    Text(clip.automatic.contains(event) ? "Auto estimate" : "Manual").font(.caption)
+                                    Text(clip.automatic.contains(event) ? (clip.tracking.assisted.contains(event) ? "Assisted estimate" : "Auto estimate") : "Manual").font(.caption)
                                 } else {
                                     Text("Set manually").font(.callout)
                                 }
@@ -429,7 +447,7 @@ struct PhaseTimeline: View {
                                     VStack(alignment: .leading, spacing: 5) {
                                         Text(event.rawValue).font(.subheadline.bold())
                                         Text(String(format: "%.3f s", clip.frames[i].seconds)).font(.body.monospacedDigit())
-                                        Text(clip.automatic.contains(event) ? "Auto" : "Manual").font(.caption)
+                                        Text(clip.automatic.contains(event) ? (clip.tracking.assisted.contains(event) ? "Assisted" : "Auto") : "Manual").font(.caption)
                                     }.padding(11)
                                         .foregroundStyle(moment == event ? Palette.ink : Palette.paper)
                                         .background(moment == event ? Palette.orange : Color.white.opacity(0.11),

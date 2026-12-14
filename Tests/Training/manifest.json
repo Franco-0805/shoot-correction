@@ -1,0 +1,84 @@
+{
+  "fps": 30,
+  "toleranceFrames": 2,
+  "sources": {
+    "9": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/6/6d/Basketball-Shot-Types-and-Shot-Success-in-Different-Levels-of-Competitive-Basketball-pone.0128885.s009.ogv",
+      "sha256": "3ea09806b6e05da15aabdfd53a04b3ea79050410da2eea6ad2da0829c32c2c03"
+    },
+    "2": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/1/1d/Basketball-Shot-Types-and-Shot-Success-in-Different-Levels-of-Competitive-Basketball-pone.0128885.s002.ogv",
+      "sha256": "30da212804330dd587b72a16aa453cb105edbbe440b99dd19d2b6897f9008609"
+    },
+    "7": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/d/d3/Basketball-Shot-Types-and-Shot-Success-in-Different-Levels-of-Competitive-Basketball-pone.0128885.s007.ogv",
+      "sha256": "b7fb985d0fb0e263dd56e4874c3ee0265265613b1c7970a85dbdb67376e28486"
+    },
+    "3": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/3/35/Basketball-Shot-Types-and-Shot-Success-in-Different-Levels-of-Competitive-Basketball-pone.0128885.s003.ogv",
+      "sha256": "8547859308face296f29cb7daa4d4563ef42e0f5c62246ccbdad04c88c083f04"
+    }
+  },
+  "cases": [
+    {
+      "id": "drive",
+      "source": "9",
+      "start": 41,
+      "end": 110,
+      "crop": "1000:1080:350:0",
+      "category": "development",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {
+        "Ball lift": 39,
+        "Release": 53
+      },
+      "absent": []
+    },
+    {
+      "id": "hook",
+      "source": "2",
+      "start": 33,
+      "end": 102,
+      "crop": "744:1080:608:0",
+      "category": "development",
+      "view": "Front",
+      "hand": "Left",
+      "frames": {
+        "Ball lift": 36,
+        "Release": 49
+      },
+      "absent": []
+    },
+    {
+      "id": "running-hook",
+      "source": "7",
+      "start": 22,
+      "end": 91,
+      "crop": "780:1080:578:0",
+      "category": "unseen",
+      "view": "Front",
+      "hand": "Left",
+      "frames": {
+        "Ball lift": 36,
+        "Release": 50
+      },
+      "absent": []
+    },
+    {
+      "id": "layup",
+      "source": "3",
+      "start": 38,
+      "end": 107,
+      "crop": "1130:1080:270:0",
+      "category": "unseen",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {
+        "Ball lift": 33,
+        "Release": 49
+      },
+      "absent": []
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 import Foundation
 
-struct BodyCandidate: Sendable {
+struct BodyCandidate: Codable, Sendable {
     let left: Pose
     let right: Pose
 
@@ -39,62 +39,83 @@ struct BodyCandidate: Sendable {
 }
 
 enum Shooter {
-    // First find a ball trajectory without assuming which person is shooting.
-    // Seed a person track only after repeated evidence of possession. Continue
-    // by torso motion in both directions, including the frames after release.
+    // First associate torsos across frames, with no ball or handedness required.
+    // Rank whole tracks afterwards, so even one extra person entering the frame
+    // cannot invalidate the subject's earlier poses.
+    private struct Track {
+        var samples: [(i: Int, body: BodyCandidate)]
+        var last: (i: Int, body: BodyCandidate) { samples.last! }
+
+        func score(in frames: [Sample]) -> Double {
+            guard samples.count >= 3 else { return 0 }
+            var support = 0.0, held = 0, reach = 0, high = 0, lowTime: Double?
+            for (i, body) in samples {
+                guard let size = body.size, let shoulder = body.midpoint(.shoulder) else { continue }
+                let time = frames[i].seconds
+                support += min(size, 0.24)
+                if frames[i].candidates.contains(where: { body.possession($0) > 0.6 }) { held += 1 }
+                let wrists = [body.left, body.right].compactMap { $0.points[.wrist]?.y }
+                guard let top = wrists.min() else { continue }
+                if top > shoulder.y + 0.15 * size { lowTime = time }
+                if shoulder.y - top > 0.38 * size, shoulder.y - top < 1.8 * size {
+                    high += 1
+                    if let lowTime, time - lowTime < 1.2 { reach += 1 }
+                }
+            }
+            let visible = support / Double(frames.count)
+            let possession = held >= 3 ? min(1, Double(held)/10) : 0
+            let motion = reach >= 3 ? min(1, Double(reach)/6) : 0
+            return visible * (1 + 2 * possession + 2 * motion + min(1, Double(high)/10))
+        }
+    }
+
     static func resolve(_ input: [Sample]) -> [Sample] {
         guard input.contains(where: { $0.people.count > 1 }) else { return input }
-        var frames = input
-        for i in frames.indices {
-            frames[i].left.points.removeAll()
-            frames[i].right.points.removeAll()
-        }
-        let path = Tracking.analyze(frames, hand: .right).path
-        let candidates = input.indices.map { i -> [(BodyCandidate,Double)] in
-            return input[i].people.compactMap { p in
-                let local = input[i].candidates.map { p.possession($0) * min($0.quality,1.5) }.max() ?? 0
-                let weight = local + (path[i].map { p.possession($0) } ?? 0)
-                return weight > 0 ? (p,weight) : nil
-            }
-        }
-        var seed: (Int,BodyCandidate)?
-        var best = 0.0
-        for i in input.indices {
-            for (p,_) in candidates[i] {
-                var votes = 0, score = 0.0
-                for j in input.indices where abs(input[j].seconds-input[i].seconds) < 0.28 {
-                    let strengths = candidates[j].compactMap { other, weight -> Double? in
-                        guard let cost = other.change(from: p), cost < 0.50 else { return nil }
-                        return weight/(1+cost)
-                    }
-                    if let top = strengths.max() { votes += 1; score += top }
+        var tracks = [Track]()
+        for (i, frame) in input.enumerated() {
+            let bodies = frame.people.filter { $0.size != nil }
+            var edges = [(cost: Double, track: Int, body: Int)]()
+            for t in tracks.indices {
+                let previous = tracks[t].last
+                let dt = frame.seconds - input[previous.i].seconds
+                guard dt > 0, dt <= 0.25 else { continue }
+                for b in bodies.indices {
+                    guard let cost = bodies[b].change(from: previous.body),
+                          cost < min(0.62, 0.25 + dt*3) else { continue }
+                    edges.append((cost + 0.6 * dt, t, b))
                 }
-                if votes >= 3 && score > best { seed = (i,p); best = score }
             }
-        }
-        guard let (start,body) = seed else { return frames }
-        frames[start].left = body.left
-        frames[start].right = body.right
-        for direction in [-1,1] {
-            var prev = body, last = start
-            var i = start+direction
-            while frames.indices.contains(i) {
-                let dt = abs(input[i].seconds-input[last].seconds)
-                if dt > 0.25 { break }
-                let options = input[i].people.compactMap { other -> (BodyCandidate,Double)? in
-                    guard let change = other.change(from: prev), change < min(0.62,0.25+dt*3) else { return nil }
-                    return (other,change)
-                }.sorted { $0.1 < $1.1 }
-                if let (winner,_) = options.first, options.count == 1 || options[1].1-options[0].1 > 0.045 {
-                    frames[i].left = winner.left
-                    frames[i].right = winner.right
-                    last = i
-                    prev = winner
+            edges.sort { $0.cost < $1.cost }
+            var used = Set<Int>(), matched = Set<Int>()
+            for (index, edge) in edges.enumerated() {
+                guard !used.contains(edge.track), !matched.contains(edge.body) else { continue }
+                // Skip ambiguous crossings. A track may rejoin after a short gap.
+                let tied = edges.dropFirst(index+1).prefix { $0.cost-edge.cost < 0.045 }.contains {
+                    ($0.track == edge.track || $0.body == edge.body) &&
+                    !used.contains($0.track) && !matched.contains($0.body)
                 }
-                i += direction
+                used.insert(edge.track)
+                if tied { continue }
+                tracks[edge.track].samples.append((i, bodies[edge.body]))
+                matched.insert(edge.body)
+            }
+            for b in bodies.indices where !matched.contains(b) {
+                tracks.append(Track(samples: [(i,bodies[b])]))
             }
         }
-        return frames
+        var result = input
+        for i in result.indices {
+            result[i].left.points.removeAll()
+            result[i].right.points.removeAll()
+        }
+        let ranked = tracks.map { ($0, $0.score(in: input)) }.sorted { $0.1 > $1.1 }
+        guard let (winner, score) = ranked.first, score > 0,
+              ranked.count == 1 || ranked[1].1 < 0.88 * score else { return result }
+        for (i, body) in winner.samples {
+            result[i].left = body.left
+            result[i].right = body.right
+        }
+        return result
     }
 }
 

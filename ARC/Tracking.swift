@@ -89,13 +89,55 @@ enum BallDetector {
     }
 }
 
+/// Constant-velocity Kalman filter with a shared 2x2 covariance for x/y.
+/// Coordinates use image height as the unit. Only observations enter path.
+struct BallMotion: Sendable {
+    let position: CGPoint
+    let velocity: CGPoint
+    private let pp: Double, pv: Double, vv: Double
+
+    init(_ ball: Ball, aspect: Double) {
+        position = CGPoint(x: ball.center.x*aspect, y: ball.center.y)
+        velocity = .zero
+        pp = pow(0.35*ball.radius,2)
+        pv = 0
+        vv = pow(45*ball.radius,2)
+    }
+
+    private init(_ p: CGPoint, _ v: CGPoint, _ a: Double, _ b: Double, _ c: Double) {
+        position = p
+        velocity = v
+        pp = a
+        pv = b
+        vv = c
+    }
+
+    func update(_ ball: Ball, aspect: Double, dt: Double) -> (state: BallMotion, residual: Double) {
+        let x = position.x + dt*velocity.x, y = position.y + dt*velocity.y
+        let dx = ball.center.x*aspect-x, dy = ball.center.y-y
+        // White acceleration over a time step allows a quick change at release.
+        let q = pow(550*ball.radius*dt,2)
+        let a = pp + dt*(2*pv + dt*(vv + q/4))
+        let b = pv + dt*(vv + q/2)
+        let c = vv + q
+        let variance = a + pow(0.35*ball.radius,2)
+        let gain = a/variance, rate = b/variance
+        let corrected = CGPoint(x: x + gain*dx, y: y + gain*dy)
+        let speed = CGPoint(x: velocity.x + rate*dx, y: velocity.y + rate*dy)
+        let state = BallMotion(corrected, speed, (1-gain)*a, (1-gain)*b, c-rate*b)
+        return (state, hypot(dx,dy)/sqrt(variance))
+    }
+}
+
 struct Tracking: Sendable {
     var path: [Int:Ball] = [:]
     var suggestions: [Moment:Int] = [:]
+    var assisted = Set<Moment>()
 
     private struct Node {
         let i: Int
         let ball: Ball
+        var motion: BallMotion
         var score: Double
         var parent: Int?
         var first: Int
@@ -122,7 +164,7 @@ struct Tracking: Sendable {
                     if torso > 0.08 && !(0.09...0.39).contains(r/torso) { continue }
                 }
                 let base = ball.quality + (held ? 2.0 : 0)
-                var node = Node(i: i, ball: ball, score: base, first: i, top: y, bottom: y)
+                var node = Node(i: i, ball: ball, motion: BallMotion(ball,aspect: aspect), score: base, first: i, top: y, bottom: y)
                 for j in (0..<end).reversed() {
                     let prev = nodes[j]
                     let dt = frame.seconds-frames[prev.i].seconds
@@ -132,19 +174,15 @@ struct Tracking: Sendable {
                     let drift = abs(r-prev.ball.radius)/size
                     let step = prev.ball.distance(to: ball.center, aspect: aspect)/size
                     guard dt > 0, step < 0.85+dt*100, drift < 0.43 else { continue }
-                    var deviation = step
-                    if let k = prev.parent {
-                        let prior = nodes[k]
-                        let ratio = dt/(frames[prev.i].seconds-frames[prior.i].seconds)
-                        let a = prev.ball.center, b = prior.ball.center
-                        let predicted = CGPoint(x: a.x+(a.x-b.x)*ratio, y: a.y+(a.y-b.y)*ratio)
-                        deviation = ball.distance(to: predicted, aspect: aspect)/size
-                    }
+                    let update = prev.motion.update(ball, aspect: aspect, dt: dt)
+                    let deviation = update.residual
+                    if dt > 0.08 && deviation > 3.5 { continue }
                     let rise = min(2, max(0, (prev.ball.center.y-y)/size))
                     let penalty = 1.6*drift + 0.42*deviation + 0.48*Double(i-prev.i-1)
                     let score = prev.score + base + rise - penalty
                     if score > node.score {
                         node.score = score
+                        node.motion = update.state
                         node.parent = j
                         node.first = prev.first
                         node.top = min(prev.top,y)
@@ -168,7 +206,31 @@ struct Tracking: Sendable {
             result.path[node.i] = node.ball
             winner = node.parent
         }
-        let anchors = result.events(frames, hand: hand, aspect: aspect)
+        var anchors = result.events(frames, hand: hand, aspect: aspect)
+        if result.path.values.contains(where: { $0.source == .patch }) {
+            let detector = PhaseDetector(frames: frames, hand: hand, path: result.path)
+            if let peak = detector.reach(), let flight = detector.flight(at: peak) {
+                if anchors[.release] == nil {
+                    anchors[.release] = peak
+                    // Discard late distractors, leaving gaps between actual observations.
+                    result.path = result.path.filter { $0.key < flight[0].0 }
+                    for (i,ball) in flight { result.path[i] = ball }
+                }
+            } else if anchors[.release] == nil {
+                anchors.removeValue(forKey: .lift)
+            }
+            if let release = anchors[.release], let gather = detector.gather(before: release) {
+                anchors[.lift] = gather
+            }
+            result.assisted = Set(anchors.keys)
+            if anchors.isEmpty {
+                // The secondary pass did not find a shot. Do not display a
+                // speculative trail of hand, clothing or background patches.
+                var original = frames
+                for i in original.indices { original[i].candidates.removeAll { $0.source == .patch } }
+                return analyze(original, hand: hand)
+            }
+        }
         result.suggestions = PhaseDetector(frames: frames, hand: hand, path: result.path).detect(anchors: anchors)
         return result
     }

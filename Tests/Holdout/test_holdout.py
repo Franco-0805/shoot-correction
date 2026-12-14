@@ -44,3 +44,26 @@ class HoldoutTests(unittest.TestCase):
         self.spec['sources']['fr']['sha256'] = 'a3fe6000b8dcfe1a5dfbe2a90d497eb4503542f24e3df00327101e48c5ffc558'
         with self.assertRaises(ValueError):
             validate(self.spec)
+
+    def test_current_replay_guards_recovered_shots(self):
+        previous = score(self.spec, json.loads((DATA / 'replay.json').read_text()))
+        replay = json.loads((DATA.parent / 'Training/regression.json').read_text())
+        current = score(self.spec, replay)
+        self.assertEqual(regressions(previous, current), [])
+        for shot in ('three-a', 'three-b', 'three-c'):
+            self.assertEqual(current[shot, 'Release'][0], 'within')
+        self.assertEqual(current['three-c', 'Ball lift'][0], 'outside')
+        self.assertIn(('three-a', 'Release'), regressions(current, previous))
+
+    def test_solo_views_are_scored_separately(self):
+        folder = DATA.parent / 'Training'
+        spec = json.loads((folder / 'manifest.json').read_text())
+        replay = json.loads((folder / 'solo.json').read_text())
+        validate(spec)
+        for suffix, lift in [('', 'outside'), ('-wide', 'within')]:
+            for c in spec['cases']:
+                c['id'] += suffix
+            subset = [p for p in replay if p['file'].endswith('-wide.mp4') == bool(suffix)]
+            rows = score(spec, subset)
+            self.assertEqual(rows['layup'+suffix, 'Ball lift'][0], lift)
+            self.assertTrue(all(rows[c['id'], 'Release'][0] == 'within' for c in spec['cases']))

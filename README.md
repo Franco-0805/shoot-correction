@@ -1,6 +1,30 @@
 # Shoot Correction · ARC 0.9.3
 
-An on-device SwiftUI shot review tool for iPhone with a macOS preview. Import a single shot and a reference, inspect a ball trajectory, and compare synchronized frames across 12 editable landmarks.
+**Basketball shot review for iPhone · 篮球投篮动作复盘**
+
+Did you start lifting the ball earlier this time, or did you shorten the motion from set point to release? ARC helps players and coaches answer that question with video. Import one attempt, check the estimated release frame, then line it up with a shot you want to repeat. Analysis runs on your device.
+
+| 1 · Shot studio | 2 · Release review | 3 · Shot report |
+| :---: | :---: | :---: |
+| ![Choose a shot type, camera position and shooting hand](docs/images/home.png) | ![Jump shot at release with the tracked ball and editable timeline](docs/images/review.png) | ![Report showing wrist and hip speed peaks and timing intervals](docs/images/report.png) |
+
+*macOS preview. Jump shot footage from [Erčulj & Štrumbelj, S1 Video](https://doi.org/10.1371/journal.pone.0128885.s001) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), reframed and converted to 30 fps with tracking overlays added.*
+
+### What changed between shots?
+
+- **Check the release.** Follow the ball trail and step through the frames where the ball leaves your hand. You can correct any of 12 landmarks, from preparation to landing.
+- **Compare the same moment.** Align two clips at release and scrub backward together to see where their timing starts to differ. A side view also lets you compare knee, hip and elbow angles.
+- **Look for a pattern.** Save several attempts as a local reference profile. The report highlights up to two differences to review and takes you back to the relevant frames.
+
+In the example above, the ball starts rising **133 ms before** the hips reach their lowest point. It takes **433 ms** to go from lift to release. To see whether that overlap is typical for you, compare another attempt filmed from the same angle. These numbers describe one shot, not a target rhythm.
+
+### 中文介绍
+
+ARC 帮助球员和教练逐帧复盘投篮。用手机固定机位拍下一次完整投篮，导入后就能查看篮球轨迹和动作时间线。分析在设备本地完成，只有一段视频也能生成报告。
+
+比如上图这次跳投，球员在身体降到最低点前约 **133 毫秒** 就开始举球，从举球到出手用了 **433 毫秒**。想知道自己这次出手为什么更快，可以选一段同角度、同类型的投篮，以出手帧为准同步往回看，找出节奏从哪一步开始变化。自动标记可以逐帧修正，也可以保存多次投篮的测量结果，看看哪些差异反复出现。
+
+**Start here** · [Build for iPhone or Mac](#build) · [Review your first shot](#review-a-shot) · [Read the report](#shot-report-and-local-player-profiles) · [Validation](#validation)
 
 ## Build
 

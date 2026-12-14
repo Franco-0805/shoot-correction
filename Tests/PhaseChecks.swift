@@ -87,7 +87,60 @@ extension Checks {
         print("PASS · profile timing, hand swaps, missing possession, horizontal passes and short ankle gaps")
     }
 
+    static func exitChecks() {
+        let heights = [0.63,0.60,0.57,0.53,0.49,0.455,0.42,0.39,0.36,0.345,0.30,0.245,0.20,0.16]
+        func ball(_ y: Double, x: Double = 0.5) -> Ball {
+            Ball(center: CGPoint(x: x,y: y-0.15), radius: 0.035, quality: 1.4)
+        }
+        var shot = heights.enumerated().map { i,y -> Sample in
+            let p = Pose(points: [.hip: CGPoint(x: 0.5,y: 0.60), .shoulder: CGPoint(x: 0.5,y: 0.40),
+                                  .wrist: CGPoint(x: 0.5,y: max(0.38,y+0.035)-0.15)], aspect: 1)
+            return Sample(seconds: Double(i)/30, jpeg: Data(), right: p,
+                          left: Pose(points: [:], aspect: 1), candidates: [ball(y)])
+        }
+        shot[4].candidates[0].source = .patch
+        func release(_ frames: [Sample]) -> Int? {
+            PhaseDetector(frames: frames, hand: .right, path: [:]).upwardExit()?.release
+        }
+        precondition(release(shot) == 10)
+        var lost = shot
+        for i in 11...13 { lost[i].candidates = [] }
+        precondition(release(lost) == nil)
+        lost[11].candidates = [ball(0.29, x: 0.62)]
+        precondition(release(lost) == nil)
+        var fake = shot
+        fake[12].candidates = [ball(0.35)]
+        fake[13].candidates = []
+        precondition(release(fake) == nil)
+        var hidden = shot
+        for i in 10...13 { hidden[i].right.points[.wrist] = nil }
+        precondition(release(hidden) == nil)
+        for i in 0..<10 { shot[i].candidates[0].source = .patch }
+        precondition(release(shot) == nil)
+
+        var track = Tracking(path: [10:ball(0.30),12:ball(0.20)])
+        track.followFlight(shot, release: 10, aspect: 1)
+        precondition(track.path[11] != nil && track.path[13] != nil)
+        var gap = Tracking(path: [10:ball(0.30),11:ball(0.245)])
+        gap.followFlight(fake, release: 10, aspect: 1)
+        precondition(gap.path.count == 2)
+        // A falling ball must reach the wrist and reverse before the lift.
+        var pass = shot
+        let incoming = [0.18,0.25,0.32,0.39,0.46,0.54,0.51,0.45]
+        for (i,y) in incoming.enumerated() { pass[i].candidates = [ball(y)] }
+        pass[5].right.points[.wrist] = CGPoint(x: 0.5,y: 0.41)
+        func lift(_ frames: [Sample]) -> Int? {
+            PhaseDetector(frames: frames, hand: .right, path: [6:ball(0.51),7:ball(0.45)])
+                .catchReversal(before: 10)?.lift
+        }
+        precondition(lift(pass) == 6)
+        pass[3].candidates = []
+        precondition(lift(pass) == nil)
+        print("PASS · rising exits, fakes, passes, observed flight and catch reversal")
+    }
+
     static func phases() {
+        exitChecks()
         sideViewChecks()
         let detection = SportsBall.ball(box: CGRect(x: 0.2,y: 0.5,width: 0.2,height: 0.15),score: 0.8,aspect: 0.75)!
         let orange = Ball(center: CGPoint(x: 0.3,y: 0.425),radius: 0.075,quality: 0.9)

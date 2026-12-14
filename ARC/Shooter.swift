@@ -49,6 +49,7 @@ enum Shooter {
         func score(in frames: [Sample]) -> Double {
             guard samples.count >= 3 else { return 0 }
             var support = 0.0, held = 0, reach = 0, high = 0, lowTime: Double?
+            var overhead = 0
             for (i, body) in samples {
                 guard let size = body.size, let shoulder = body.midpoint(.shoulder) else { continue }
                 let time = frames[i].seconds
@@ -59,13 +60,20 @@ enum Shooter {
                 if top > shoulder.y + 0.15 * size { lowTime = time }
                 if shoulder.y - top > 0.38 * size, shoulder.y - top < 1.8 * size {
                     high += 1
+                    if wrists.count == 2, wrists.allSatisfy({ shoulder.y-$0 > 0.38*size }),
+                       frames[i].candidates.contains(where: { ball in
+                           ball.center.y < top && body.possession(ball) > 0.35
+                       }) { overhead += 1 }
                     if let lowTime, time - lowTime < 1.2 { reach += 1 }
                 }
             }
             let visible = support / Double(frames.count)
             let possession = held >= 3 ? min(1, Double(held)/10) : 0
             let motion = reach >= 3 ? min(1, Double(reach)/6) : 0
-            return visible * (1 + 2 * possession + 2 * motion + min(1, Double(high)/10))
+            // A background shooter may be visible for less time than a
+            // foreground spectator. Require repeated ball support overhead.
+            let shooting = overhead >= 2 && high >= 5 ? min(0.36, Double(overhead)*0.10) : 0
+            return visible * (1 + 2 * possession + 2 * motion + min(1, Double(high)/10)) + shooting
         }
     }
 

@@ -74,6 +74,23 @@ extension Checks {
             clutter[i].people = (8...28).contains(i) ? (i%2 == 0 ? [spectator,shooter] : [shooter,spectator]) : [shooter]
         }
         precondition(Shooter.resolve(clutter).allSatisfy { $0.right.points[.hip]?.x == 0.40 })
+        // A larger foreground body is visible throughout. A smaller shooter
+        // briefly appears behind it with both wrists supporting a high ball.
+        let high = Pose(points: [.hip: CGPoint(x: 0.35,y: 0.50),
+                                 .shoulder: CGPoint(x: 0.35,y: 0.40),
+                                 .wrist: CGPoint(x: 0.35,y: 0.31)], aspect: 1)
+        let background = BodyCandidate(left: high, right: high)
+        for i in clutter.indices {
+            clutter[i].people = [spectator]
+            if (20...27).contains(i) {
+                clutter[i].people.append(background)
+                clutter[i].candidates = [Ball(center: CGPoint(x: 0.35,y: 0.29), radius: 0.015, quality: 1)]
+            }
+        }
+        let resolved = Shooter.resolve(clutter)
+        precondition(resolved[21].right.points[.hip]?.x == 0.35 && resolved[19].right.points.isEmpty)
+        for i in 21...27 { clutter[i].candidates = [] }
+        precondition(Shooter.resolve(clutter)[21].right.points[.hip] == spectator.right.points[.hip])
         print("PASS · motion peaks, unequal timestamps, flat motion, spikes, gaps, view gating, pace and shooter continuity")
     }
 }

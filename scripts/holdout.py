@@ -183,7 +183,8 @@ def main():
     print(output.read_text().split("## Individual")[0], output)
     if args.check:
         current = score(spec, predictions)
-        references = ([VALIDATION / "previous.json", VALIDATION / "initial.json"] if fresh else
+        references = ([VALIDATION / "previous.json", VALIDATION / "initial.json",
+                       ROOT / "Tests/Quality/replay.json"] if fresh else
                       [DATA / "replay.json", ROOT / "Tests/Training/regression.json", VALIDATION / "regression.json"])
         failures = {key for path in references
                     for key in regressions(score(spec, json.loads(path.read_text())), current)}

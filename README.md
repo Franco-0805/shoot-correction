@@ -1,4 +1,4 @@
-# Shoot Correction · ARC 0.9
+# Shoot Correction · ARC 0.9.1
 
 An on-device SwiftUI shot review tool for iPhone with a macOS preview. Import a single shot and a reference, inspect a ball trajectory, and compare synchronized frames across 12 editable landmarks.
 
@@ -29,6 +29,8 @@ From the project root, fetch the model once before building either target.
 The detector combines general-purpose COCO sports-ball boxes with orange, round image regions. A constant-velocity Kalman filter helps link observations using their timestamps. Predictions alone never create a ball observation. If the first pass cannot establish a lift-to-release interval of at least 250 ms, a small basketball classifier searches near the hands and above them. It compares image patches with nearby frames to reduce confusion with stationary objects. Different types of balls, other people, similar objects, occlusion and camera movement can confuse it. Vision estimates 2D joint positions. Projected angles are displayed only for side views.
 
 In side views, if a wrist is hidden, ARC may search above a shoulder seen in the last 200 ms. A secondary timing check uses recent possession, an upward trajectory and increasing separation from the same visible wrist across adjacent frames. Either wrist can support this check. Angles still use only the selected shooting side. These estimates require timeline review.
+
+For a ball leaving near the upper edge, the supplemental pass can trace a short rising flight back to a visible hold. It requires repeated hand proximity and at least two observations from color or Core ML during possession. A descending pass followed by a catch and rise can replace an early lift estimate. After release, a short motion forecast helps match visible detections. These assisted markers still require review.
 
 When multiple people appear, ARC tracks shoulders and hips across frames even if the ball disappears. It ranks tracks by visibility, possession and overhead motion. Ambiguous matches can leave gaps. Crossings, passes and multiple balls can still cause a switch. Review the selected frames before drawing conclusions.
 
@@ -104,6 +106,15 @@ Run `python3 scripts/holdout.py --check` with Python 3.9+, FFmpeg and the model 
 Run `python3 scripts/solo-test.py --check` for four solo attempts, each tested with two framings. [0.8 measurements, source credits and training instructions](Tests/Training/README.md) detail the remaining errors and which clips were used for tuning. Both evaluation scripts support `--offline` after the first download. Run `python3 -B -m unittest discover -s Tests/Holdout -v` to check scoring and regression detection without video decoding.
 
 Run `python3 scripts/holdout.py --dataset 0.9 --check` for nine more clips from six distinct source files. In the [0.9 evaluation](Tests/Validation/README.md), both 0.8 and 0.9 detected only one of five labeled releases. None of the five labeled lifts were within two frames. A passing regression check preserves prior results alongside these known misses.
+
+Version 0.9.1 reuses those nine clips for development. The [timing and localization audit](Tests/Quality/README.md) includes misses, off-target ball tracks, and a shoulder-position check. To run both event and position regression checks on macOS, use
+
+```sh
+ARC_TRACK_POINTS=1 python3 -B scripts/holdout.py --dataset 0.9 --check
+python3 -B scripts/quality.py .build/v09/predictions.json --check
+```
+
+The development set cannot qualify a 1.0 release. The separate `--require-ready` check reports missing evidence and exits nonzero.
 
 ### Evaluating independently labeled clips
 

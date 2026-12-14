@@ -208,7 +208,8 @@ struct Tracking: Sendable {
             winner = node.parent
         }
         var anchors = result.events(frames, hand: hand, aspect: aspect)
-        if result.path.values.contains(where: { $0.source == .patch }) {
+        let patchTrack = result.path.values.contains { $0.source == .patch }
+        if patchTrack {
             let detector = PhaseDetector(frames: frames, hand: hand, path: result.path)
             if let peak = detector.reach(), let flight = detector.flight(at: peak) {
                 if anchors[.release] == nil {
@@ -229,6 +230,43 @@ struct Tracking: Sendable {
                 result.path = result.path.filter { $0.key <= shot.confirmed }
                 result.usedProfile = true
             }
+        }
+        // Supplementary boxes may confirm a short exit without winning the
+        // full-track ranking. Search those observations before discarding them.
+        if anchors[.release] == nil, frames.contains(where: { $0.candidates.contains { $0.source == .patch } }),
+           let exit = PhaseDetector(frames: frames, hand: hand, path: result.path).upwardExit(),
+           let first = exit.observations.keys.min() {
+            // Keep a connected approach to the hold, never an unrelated
+            // earlier track separated by a long gap or a jump in position.
+            var next = first
+            let lead = result.path.keys.filter { $0 < first }.sorted(by: >)
+            for i in lead {
+                let dt = frames[next].seconds-frames[i].seconds
+                guard dt > 0, dt <= 0.09, let ball = result.path[i],
+                      let later = exit.observations[next] ?? result.path[next],
+                      ball.distance(to: later.center, aspect: aspect) < (1+85*dt)*later.radius
+                    else { break }
+                next = i
+            }
+            result.path = result.path.filter { $0.key >= next && $0.key < first }
+            result.path.merge(exit.observations) { _, new in new }
+            anchors[.release] = exit.release
+            anchors[.lift] = PhaseDetector(frames: frames, hand: hand, path: result.path)
+                .gather(before: exit.release)
+            result.assisted.insert(.release)
+        }
+        if patchTrack || !result.assisted.isEmpty {
+            if let release = anchors[.release],
+               let caught = PhaseDetector(frames: frames, hand: hand, path: result.path)
+                    .catchReversal(before: release),
+               (anchors[.lift] ?? -1) < caught.lift {
+                anchors[.lift] = caught.lift
+                result.path = result.path.filter { $0.key >= caught.lift }
+                result.path.merge(caught.incoming) { _, new in new }
+            }
+            if let release = anchors[.release] {
+                result.followFlight(frames, release: release, aspect: aspect)
+            }
             result.assisted = Set(anchors.keys)
             if anchors.isEmpty {
                 // The secondary pass did not find a shot. Do not display a
@@ -240,6 +278,40 @@ struct Tracking: Sendable {
         }
         result.suggestions = PhaseDetector(frames: frames, hand: hand, path: result.path).detect(anchors: anchors)
         return result
+    }
+
+    /// Match actual observations to the initial flight. The forecast is
+    /// only a search center. A gap never adds a predicted ball to the path.
+    mutating func followFlight(_ frames: [Sample], release: Int, aspect: Double) {
+        let second = path.keys.filter { $0 > release }.min() ?? release
+        var start = second == release ? release-1 : release
+        var end = second
+        guard var a = path[start], var b = path[end] else { return }
+        for i in (release+1)..<frames.count {
+            let dt = frames[end].seconds-frames[start].seconds
+            let t = frames[i].seconds-frames[start].seconds
+            let dy = b.center.y-a.center.y
+            guard dt > 0, dt <= 0.09, dy < -0.25*b.radius,
+                  frames[i].seconds-frames[release].seconds <= 0.26,
+                  t-dt <= 0.085 else { break }
+            if i == second { continue }
+            let target = CGPoint(x: a.center.x+(b.center.x-a.center.x)*t/dt,
+                                 y: a.center.y+dy*t/dt)
+            func error(_ ball: Ball) -> Double { ball.distance(to: target, aspect: aspect) }
+            let match = frames[i].candidates.filter { ball in
+                (i < second || ball.source != .patch) && (0.60...1.65).contains(ball.radius/b.radius) &&
+                    ball.center.y < (i < second ? a : b).center.y-0.20*b.radius &&
+                    error(ball) < 1.15*b.radius
+            }.min { error($0) < error($1) }
+            if path[i] == nil { path[i] = match }
+            if i > second, let ball = path[i] {
+                guard error(ball) < 1.15*b.radius else { break }
+                a = b
+                b = ball
+                start = end
+                end = i
+            }
+        }
     }
 
     private func events(_ frames: [Sample], hand: Hand, aspect: Double) -> [Moment:Int] {

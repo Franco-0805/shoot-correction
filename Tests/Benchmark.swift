@@ -40,6 +40,14 @@ enum Benchmark {
         var errorDescription: String? { reason }
     }
 
+    // Optional video-free trace for checking localization against human labels.
+    // Positions use the upright frame, y down. Radius is relative to height.
+    struct Localization: Codable {
+        let ball: CGPoint?
+        let radius: Double?
+        let shoulder: CGPoint?
+    }
+
     struct Prediction: Codable {
         let file: String
         let frames: Int
@@ -51,6 +59,7 @@ enum Benchmark {
         let poseFrames: Int
         let wristCount: Int
         let pathFrames: Int
+        let locations: [Localization]?
     }
 
     static func run(_ url: URL, output: URL? = nil) async throws {
@@ -107,13 +116,19 @@ enum Benchmark {
                 (event.rawValue, clip.frames[i].seconds * 1000)
             })
             let review = clip.wristReviews[c.hand].map { [$0.rise, $0.high] }
+            let trace: [Localization]? = ProcessInfo.processInfo.environment["ARC_TRACK_POINTS"] == "1"
+                ? clip.frames.indices.map { i in
+                    let f = clip.frames[i], ball = clip.tracking.path[i]
+                    return Localization(ball: ball?.center, radius: ball?.radius,
+                                        shoulder: BodyCandidate(left: f.left, right: f.right).midpoint(.shoulder))
+                } : nil
             predictions.append(Prediction(file: source.lastPathComponent, frames: clip.frames.count,
                                           modelFrames: coverage, timesMS: times, wristFrames: review,
                                           assisted: clip.automatic.intersection(clip.tracking.assisted).map(\.rawValue).sorted(),
                                           usedProfile: clip.tracking.usedProfile,
                                           poseFrames: clip.frames.filter { !$0.pose(c.hand).points.isEmpty }.count,
                                           wristCount: clip.frames.filter { $0.pose(c.hand).points[.wrist] != nil }.count,
-                                          pathFrames: clip.tracking.path.count))
+                                          pathFrames: clip.tracking.path.count, locations: trace))
             for event in Moment.allCases where present.contains(event.rawValue) || absent.contains(event.rawValue) {
                 audits[event,default: EventAudit()].score(actual: times[event.rawValue], expectedMS: c.timesMS[event.rawValue])
             }

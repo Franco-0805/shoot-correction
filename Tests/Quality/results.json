@@ -1,0 +1,126 @@
+{
+  "0.9": {
+    "locations": {
+      "catch": {
+        "ball": "xxx+++++-",
+        "shoulder": "+++++++++"
+      },
+      "running-finish": {
+        "ball": "+++x-+++--",
+        "shoulder": "++++++++++"
+      },
+      "screened": {
+        "ball": "---++++",
+        "shoulder": "-+xxxxx"
+      },
+      "side-finish": {
+        "ball": "-----++-++__",
+        "shoulder": "++++++++++++"
+      },
+      "two-balls": {
+        "ball": "-xxxx-xxxx-x",
+        "shoulder": "--xxxxxxxxxx"
+      }
+    },
+    "metrics": {
+      "Ball": [
+        19,
+        48
+      ],
+      "Ball lift": [
+        0,
+        5
+      ],
+      "Controls with pose": [
+        2,
+        3
+      ],
+      "False alarms": [
+        0,
+        3
+      ],
+      "Landing": [
+        0,
+        1
+      ],
+      "Offscreen false": [
+        0,
+        2
+      ],
+      "Release": [
+        1,
+        5
+      ],
+      "Shoulder": [
+        32,
+        50
+      ],
+      "Takeoff": [
+        0,
+        2
+      ]
+    }
+  },
+  "0.9.1": {
+    "locations": {
+      "catch": {
+        "ball": "+++++++++",
+        "shoulder": "+++++++++"
+      },
+      "running-finish": {
+        "ball": "++++x+++++",
+        "shoulder": "++++++++++"
+      },
+      "screened": {
+        "ball": "-++++++",
+        "shoulder": "-++++++"
+      },
+      "side-finish": {
+        "ball": "---+++++++__",
+        "shoulder": "++++++++++++"
+      },
+      "two-balls": {
+        "ball": "-xxxx-xxxx-x",
+        "shoulder": "--xxxxxxxxxx"
+      }
+    },
+    "metrics": {
+      "Ball": [
+        31,
+        48
+      ],
+      "Ball lift": [
+        3,
+        5
+      ],
+      "Controls with pose": [
+        2,
+        3
+      ],
+      "False alarms": [
+        0,
+        3
+      ],
+      "Landing": [
+        0,
+        1
+      ],
+      "Offscreen false": [
+        0,
+        2
+      ],
+      "Release": [
+        4,
+        5
+      ],
+      "Shoulder": [
+        37,
+        50
+      ],
+      "Takeoff": [
+        2,
+        2
+      ]
+    }
+  }
+}

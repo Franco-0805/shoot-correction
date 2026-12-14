@@ -70,7 +70,15 @@ struct PhaseDetector {
                 j < limit && h-(y(j) ?? h) >= 0.085*scale
             }
         }
-        guard let low = turns.max(by: { y($0)! < y($1)! }), let depth = y(low),
+        // A repeated video frame during the run-up can look like a
+        // reversal. Prefer turns preceded by a measurable local descent.
+        let loaded = turns.filter { i in
+            window(i,0.22,0).contains { j in
+                guard j < i, let prior = y(j), let bottom = y(i) else { return false }
+                return bottom-prior >= 0.06*scale
+            }
+        }
+        guard let low = (loaded.isEmpty ? turns : loaded).max(by: { y($0)! < y($1)! }), let depth = y(low),
               low > 1, low+2 < limit,
               let a = y(low-1), let b = y(low+1), near(low,low-1), near(low,low+1),
               depth-max(a,b) < 0.13*scale else { return }
@@ -359,6 +367,141 @@ extension PhaseDetector {
                 }
             }
             return (lift,b,c)
+        }
+        return nil
+    }
+}
+
+extension PhaseDetector {
+    /// Near the rim a rising ball may leave the frame before the wrist
+    /// reaches its peak. Search observations around the hand, independently
+    /// of the best full-length track (which may follow a second ball).
+    func upwardExit() -> (release: Int, observations: [Int:Ball])? {
+        let sizes = frames.indices.compactMap(torso).sorted()
+        guard sizes.count >= 8 else { return nil }
+        let unit = sizes[sizes.count/2]
+        func wrist(_ i: Int) -> CGPoint? { pose(i).points[.wrist] }
+        func gap(_ i: Int, _ ball: Ball) -> Double {
+            wrist(i).map { ball.distance(to: $0, aspect: pose(i).aspect) } ?? .infinity
+        }
+        func high(_ i: Int) -> Bool {
+            guard let w = wrist(i), let s = pose(i).points[.shoulder] else { return false }
+            return s.y-w.y > 0.58*unit
+        }
+        let options = frames.map { f in
+            f.candidates.filter { (0.11...0.31).contains($0.radius/unit) }
+        }
+        // Trace backward from the hand. The guide hand can help locate
+        // a low hold, but only the shooting wrist can establish separation.
+        func possession(endingAt b: Int, launch: Ball) -> [Int:Ball]? {
+            var observed = [b:launch]
+            var last = b, later = launch
+            for i in window(b,0.65,0).reversed() where i < b {
+                guard near(i,last) else { break }
+                let dt = time(last)-time(i)
+                let body = BodyCandidate(left: frames[i].left, right: frames[i].right)
+                let center = high(i) ? wrist(i) : body.midpoint(.wrist)
+                var best: Ball?
+                var cost = Double.infinity
+                for ball in options[i] {
+                    let distance = ball.distance(to: later.center, aspect: pose(i).aspect)
+                    guard distance < (0.23+10*dt)*unit,
+                          ball.center.y > later.center.y-0.20*unit,
+                          (0.55...1.85).contains(ball.radius/later.radius) else { continue }
+                    let handGap = center.map { ball.distance(to: $0, aspect: pose(i).aspect) } ?? 0.5*unit
+                    guard handGap <= 0.58*unit else { continue }
+                    let value = (distance+handGap)/unit + 0.25*abs(log(ball.radius/later.radius))
+                        - 0.14*ball.quality + (ball.source == .patch ? 0.38 : 0)
+                    if value < cost { cost = value; best = ball }
+                }
+                if let best {
+                    observed[i] = best
+                    last = i
+                    later = best
+                }
+            }
+            let held = observed.filter { i,ball in i < b && gap(i,ball) <= 2.5*ball.radius }
+            guard held.count >= 5, let contact = held.keys.max(), near(contact,b),
+                  let prior = held[contact], gap(b,launch)-gap(contact,prior) > 0.07*unit,
+                  prior.center.y > launch.center.y+0.06*unit,
+                  held.values.contains(where: { $0.center.y-launch.center.y > 0.88*unit }),
+                  held.values.filter({ $0.source != .patch }).count >= 2 else { return nil }
+            return observed
+        }
+
+        for b in frames.indices where b > 3 && b+1 < frames.count && high(b) {
+            guard let w = wrist(b),
+                  let shoulder = pose(b).points[.shoulder],
+                  window(b,0,0.18).filter(high).count >= 3 else { continue }
+            for launch in options[b] {
+                let firstGap = gap(b,launch)
+                guard launch.center.y < 0.20, shoulder.y-launch.center.y > unit,
+                      w.y-launch.center.y > 0.25*unit,
+                      firstGap > 1.55*launch.radius, firstGap < 0.85*unit else { continue }
+                // The ball and wrist can move together for one more sample.
+                for c in (b+1)...min(b+2,frames.count-1) where high(c) && near(b,c) {
+                    guard let follow = wrist(c) else { continue }
+                    for next in options[c] {
+                        let rise = launch.center.y-next.center.y
+                        let travel = launch.distance(to: next.center, aspect: pose(b).aspect)
+                        guard rise > 0.09*unit, rise > 0.45*travel, travel < 0.78*unit,
+                              follow.y-next.center.y > 0.30*unit,
+                              gap(c,next) > firstGap+0.035*unit,
+                              (0.58...1.7).contains(next.radius/launch.radius) else { continue }
+                        guard var observed = possession(endingAt: b, launch: launch) else { continue }
+                        observed[c] = next
+                        // A ball returning to the raised hand is not free flight.
+                        let returns = window(b,0,0.18).contains { j in
+                            j > b && near(c,j) && high(j) && options[j].contains {
+                                $0.source != .patch && gap(j,$0) < 1.4*$0.radius
+                            }
+                        }
+                        if !returns { return (b,observed) }
+                    }
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Find the end of a descending pass before an overhead catch. An
+    /// earlier hand movement during the pass cannot be the ball lift.
+    func catchReversal(before release: Int) -> (lift: Int, incoming: [Int:Ball])? {
+        guard let unit = torso(release) else { return nil }
+        for i in window(release,0.38,0).reversed() where i+2 < release && i >= 4 {
+            guard let wrist = pose(i).points[.wrist], let s = pose(i).points[.shoulder],
+                  let after = path[i+2] else { continue }
+            for ball in frames[i].candidates where ball.source != .patch {
+                guard ball.distance(to: wrist, aspect: pose(i).aspect) < 2.4*ball.radius,
+                      ball.center.y < s.y+0.3*unit, ball.center.y-after.center.y > 0.3*unit,
+                      ball.center.y > s.y-0.85*unit else { continue }
+                var descending = [i:ball]
+                var later = ball
+                for j in window(i,0.26,0).reversed() where j < i {
+                    guard near(j,j+1), let prev = frames[j].candidates.filter({ candidate in
+                        let dy = later.center.y-candidate.center.y
+                        return candidate.source != .patch && dy > 0.08*unit &&
+                            dy > 0.75*candidate.distance(to: later.center,aspect: pose(j).aspect) &&
+                            dy < 1.05*unit && (0.6...1.7).contains(candidate.radius/ball.radius)
+                    }).min(by: { $0.distance(to: later.center,aspect: pose(j).aspect) <
+                                  $1.distance(to: later.center,aspect: pose(j).aspect) }) else { break }
+                    descending[j] = prev
+                    later = prev
+                }
+                if descending.count >= 5, ball.center.y-later.center.y > 1.4*unit,
+                   near(i,i+1), near(i+1,i+2), let rising = path[i+1],
+                   rising.distance(to: ball.center, aspect: pose(i).aspect) < 1.1*unit {
+                    // At contact the hand can partially cover the ball. Keep
+                    // the local track if it overlaps the incoming observation
+                    // and is closer to the catching wrist.
+                    let aspect = pose(i).aspect
+                    if let local = path[i], local.distance(to: ball.center, aspect: aspect) < local.radius+ball.radius,
+                       local.distance(to: wrist, aspect: aspect) < ball.distance(to: wrist, aspect: aspect) {
+                        descending[i] = local
+                    }
+                    return (i+1,descending)
+                }
+            }
         }
         return nil
     }

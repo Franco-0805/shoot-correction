@@ -7,9 +7,11 @@ struct Still: View {
     let skeleton: Bool
     var ball: Ball? = nil
     var trail: [Ball?] = []
+    var highlighted: JointAngle? = nil
+    var anglePose: Pose? = nil
 
     var body: some View {
-        let pose = frame.pose(hand)
+        let pose = anglePose ?? frame.pose(hand)
         ZStack {
             if let source = CGImageSourceCreateWithData(frame.jpeg as CFData, nil),
                let image = CGImageSourceCreateImageAtIndex(source, 0, nil) {
@@ -58,6 +60,30 @@ struct Still: View {
                             context.fill(Path(ellipseIn: CGRect(x: p.x-3, y: p.y-3, width: 6, height: 6)), with: .color(.white))
                         }
                     }
+                    if let highlighted, highlighted.degrees(in: pose) != nil {
+                        let (a,b,c) = highlighted.joints
+                        if let u = point(a), let v = point(b), let w = point(c) {
+                            let start = atan2(u.y-v.y,u.x-v.x)
+                            let end = atan2(w.y-v.y,w.x-v.x)
+                            let turn = atan2(sin(end-start),cos(end-start))
+                            let radius = min(26, 0.55 * min(hypot(u.x-v.x,u.y-v.y), hypot(w.x-v.x,w.y-v.y)))
+                            var rays = Path()
+                            rays.move(to: u)
+                            rays.addLine(to: v)
+                            rays.addLine(to: w)
+                            var arc = Path()
+                            arc.addArc(center: v, radius: radius, startAngle: .radians(start),
+                                       endAngle: .radians(start+turn), clockwise: turn < 0)
+                            var wedge = arc
+                            wedge.addLine(to: v)
+                            wedge.closeSubpath()
+                            context.fill(wedge, with: .color(Palette.orange.opacity(0.6)))
+                            rays.addPath(arc)
+                            context.stroke(rays, with: .color(.black.opacity(0.7)), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+                            context.stroke(rays, with: .color(.white), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                            context.fill(Path(ellipseIn: CGRect(x: v.x-4,y: v.y-4,width: 8,height: 8)), with: .color(Palette.orange))
+                        }
+                    }
                 }
             }
         }.aspectRatio(pose.aspect, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 15))
@@ -68,15 +94,161 @@ func degrees(_ value: Double?) -> String {
     value.map { "\(Int($0.rounded()))°" } ?? "—"
 }
 
+private struct ReleaseStrip: View {
+    let frames: [Sample]
+    let detail: FlightReview
+    let selected: Int
+    let select: (Int) -> Void
+
+    private func crop(_ frame: Sample) -> CGImage? {
+        guard let src = CGImageSourceCreateWithData(frame.jpeg as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        let scale = CGAffineTransform(scaleX: CGFloat(image.width), y: CGFloat(image.height))
+        let rect = detail.crop(aspect: Double(image.width)/Double(image.height))
+        return image.cropping(to: rect.applying(scale).integral)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Release close-up", systemImage: "viewfinder").font(.subheadline.bold())
+            HStack(spacing: 5) {
+                ForEach(detail.neighbors(in: frames), id: \.self) { i in
+                    if let image = crop(frames[i]) {
+                        Button { select(i) } label: {
+                            VStack(spacing: 4) {
+                                Image(decorative: image, scale: 1).resizable().aspectRatio(1, contentMode: .fit)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    .overlay(RoundedRectangle(cornerRadius: 8)
+                                        .strokeBorder(selected == i ? Palette.orange : Color.clear, lineWidth: 3))
+                                Text(String(format: "%.2fs", frames[i].seconds))
+                                    .font(.caption2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Inspect release at " + String(format: "%.3f seconds", frames[i].seconds))
+                        .accessibilityAddTraits(selected == i ? .isSelected : [])
+                    }
+                }
+            }.frame(maxWidth: 480)
+            Text("Tap a frame to inspect the gap between the ball and fingers. Confirm the time below.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct JointEditor: View {
+    @Binding var clip: Clip
+    let hand: Hand
+    let index: Int
+    let angle: JointAngle
+    @State private var selected: Joint
+    @State private var edits: [Joint:CGPoint]
+    @Environment(\.dismiss) private var dismiss
+
+    init(clip: Binding<Clip>, hand: Hand, angle: JointAngle) {
+        _clip = clip
+        self.hand = hand
+        self.angle = angle
+        index = clip.wrappedValue.index
+        _selected = State(initialValue: angle.joints.1)
+        _edits = State(initialValue: clip.wrappedValue.edits(at: index, hand: hand))
+    }
+
+    private var preview: Pose {
+        var copy = clip
+        copy.setEdits(edits, at: index, hand: hand)
+        return copy.anglePose(at: index, hand: hand)
+    }
+
+    var body: some View {
+        let pose = preview
+        let (a,b,c) = angle.joints
+        VStack(spacing: 12) {
+            HStack {
+                Button("Cancel") { dismiss() }
+                Spacer()
+                Text("Adjust joints").font(.headline)
+                Spacer()
+                Button("Apply") {
+                    if clip.setEdits(edits, at: index, hand: hand) { dismiss() }
+                }.fontWeight(.bold)
+            }
+            ScrollView {
+                VStack(spacing: 12) {
+                    HStack {
+                        Text("\(hand.rawValue) \(angle.rawValue.lowercased())")
+                        Text(degrees(angle.degrees(in: pose))).font(.title2.bold().monospacedDigit())
+                        Spacer()
+                        Text(String(format: "%.3f s", clip.frames[index].seconds)).monospacedDigit()
+                    }
+                    Picker("Joint to adjust", selection: $selected) {
+                        ForEach([a,b,c],id:\.self) { joint in
+                            Text(joint.rawValue.capitalized).tag(joint)
+                        }
+                    }.pickerStyle(.segmented).labelsHidden()
+                    Text("Tap or drag to place the selected joint. Only mark joints you can see.")
+                        .font(.subheadline)
+                    Still(frame: clip.frames[index], hand: hand, skeleton: true,
+                          highlighted: angle, anglePose: pose)
+                        .overlay {
+                            GeometryReader { proxy in
+                                let size = proxy.size
+                                if let point = pose.points[selected] {
+                                    Circle().stroke(.black,lineWidth:5)
+                                        .overlay(Circle().stroke(Palette.orange,lineWidth:3))
+                                        .frame(width: 24,height: 24)
+                                        .position(x: point.x*size.width, y: point.y*size.height)
+                                }
+                                Color.clear.contentShape(Rectangle())
+                                    .gesture(DragGesture(minimumDistance: 0).onChanged { touch in
+                                        let p = CGPoint(x: touch.location.x/size.width, y: touch.location.y/size.height)
+                                        if Pose.onScreen(p) { edits[selected] = p }
+                                    })
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: 410)
+                    HStack {
+                        nudge("left", -1, 0, pose)
+                        nudge("up", 0, -1, pose)
+                        nudge("down", 0, 1, pose)
+                        nudge("right", 1, 0, pose)
+                    }
+                    Button("Reset \(selected.rawValue)") { edits[selected] = nil }
+                        .disabled(edits[selected] == nil)
+                    Text("Changes affect angles on this frame and side only. Timing stays unchanged. Adjusted angles are excluded from coaching prompts.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }.padding(18).background(Palette.paper).foregroundStyle(Palette.ink).tint(Palette.rust)
+        #if os(macOS)
+        .frame(width: 480,height: 740)
+        #endif
+    }
+
+    private func nudge(_ direction: String, _ x: Double, _ y: Double, _ pose: Pose) -> some View {
+        Button {
+            guard let p = pose.points[selected] else { return }
+            let point = CGPoint(x:p.x+x/(540*pose.aspect), y:p.y+y/540)
+            if Pose.onScreen(point) { edits[selected] = point }
+        } label: {
+            Image(systemName:"arrow." + direction).frame(width:38,height:34)
+        }.buttonStyle(.bordered).disabled(pose.points[selected] == nil)
+            .accessibilityLabel("Move \(selected.rawValue) \(direction)")
+    }
+}
+
 struct Review: View {
     @Binding var clip: Clip
     let hand: Hand
     let angle: Viewpoint
     @Binding var moment: Moment
+    @State private var pendingInspection: Int?
     @State private var playing = false
     @State private var skeleton = true
     @State private var invalid = false
     @State private var showBall = true
+    @State private var selectedAngle = JointAngle.elbow
+    @State private var adjusting = false
 
     private var trail: [Ball?] {
         guard showBall && !clip.tracking.path.isEmpty else { return [] }
@@ -99,122 +271,28 @@ struct Review: View {
                     .font(.footnote).foregroundStyle(Palette.rust)
             }
             #endif
-            Still(frame: clip.current, hand: hand, skeleton: skeleton,
-                  ball: showBall ? clip.tracking.path[clip.index] : nil, trail: trail)
+            Still(frame: clip.current, hand: hand, skeleton: skeleton && showPlayer,
+                  ball: showBall && showPlayer ? clip.tracking.path[clip.index] : nil,
+                  trail: showPlayer ? trail : [], highlighted: angle.isSide ? selectedAngle : nil,
+                  anglePose: angle.isSide ? clip.anglePose(at:clip.index,hand:hand) : nil)
                 .frame(maxWidth: .infinity, maxHeight: 370)
             controls
-            if angle != .hands {
-                trackingPanel
-                if let run = clip.possession, clip.marks[.release] == nil {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label("Review ball flight", systemImage: "basketball").font(.subheadline.bold())
-                        Text("The hands became unclear. Check when the ball leaves the fingertips, then tap Mark here. This shortcut won’t set the release time.")
-                            .font(.caption)
-                        Button("Inspect rising ball") { inspect(.release, run.flight) }.buttonStyle(.bordered)
-                    }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Palette.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
-                } else if let review = clip.wristReviews[hand], clip.marks[.lift] == nil || clip.marks[.release] == nil {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label("Review wrist motion", systemImage: "hand.raised").font(.subheadline.bold())
-                        Text("Check the player and ball. Step to the correct frame, then tap Mark here. These shortcuts are excluded from your report.")
-                            .font(.caption)
-                        HStack {
-                            if clip.marks[.lift] == nil {
-                                Button("Wrist rising") { inspect(.lift, review.rise) }
-                            }
-                            if clip.marks[.release] == nil {
-                                Button("Wrist high") { inspect(.release, review.high) }
-                            }
-                        }.buttonStyle(.bordered)
-                    }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Palette.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
-                }
-                Toggle("Show tracked joints", isOn: $skeleton).toggleStyle(.switch)
-                if angle.isSide {
-                    let pose = clip.current.pose(hand)
-                    HStack {
-                        tile("Elbow", degrees(pose.elbow))
-                        tile("Knee", degrees(pose.knee))
-                    }
-                    Text("2D angles at this frame. A dash means a joint is unclear. Check the overlay before comparing.")
-                        .font(.caption).foregroundStyle(.secondary)
-                } else {
-                    Text("Front and back views are for visual alignment. Joint angles require a side view.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            if angle != .hands {
-                PhaseTimeline(clip: clip, moment: $moment) { event in
-                    playing = false
-                    moment = event
-                    if let i = clip.marks[event] { clip.index = i }
-                }
-            }
-            Picker("Review event", selection: $moment) {
-                ForEach(Moment.allCases) { event in
-                    Text(event.rawValue + (clip.marks[event] == nil ? "" : " ✓")).tag(event)
-                }
-            }.pickerStyle(.menu)
-            if clip.automatic.contains(moment) {
-                let assisted = clip.tracking.assisted.contains(moment)
-                Label(assisted ? "Assisted estimate · Verify the frame" : "Auto estimate · Check the frame", systemImage: "scope")
-                    .font(.subheadline.bold()).foregroundStyle(Palette.rust)
-                if moment == .takeoff || moment == .landing {
-                    Text("Estimated from ankle motion and visible shoe edges when available. Check toe contact manually.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                if assisted && moment == .release && clip.possession != nil {
-                    Text("A closer view recovered a raised wrist after the pose was lost. Either hand may support this estimate. Check the fingertips, then use Mark here to confirm or move the marker.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                } else if assisted && clip.tracking.usedProfile {
-                    Text("Side view. The shooting wrist was unclear. Check the ball and both hands, then use Mark here to confirm or correct the estimate.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                } else if assisted {
-                    Text("The first pass had limited ball evidence. Check the ball and wrist before comparing times. Use Mark here to confirm or move the marker.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                } else if moment == .release {
-                    Text("Estimated from the growing gap between ball and wrist. Fingertip contact can end earlier.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-            } else if clip.tracking.suggestions[moment] != nil {
-                Button("Restore estimate") {
-                    playing = false
-                    invalid = !clip.restore(moment)
-                    if !invalid, let i = clip.marks[moment] { clip.index = i }
-                }.foregroundStyle(Palette.rust)
-            }
-            Text(moment.instruction).font(.subheadline)
-            HStack {
-                Button {
-                    playing = false
-                    invalid = !clip.mark(moment)
-                } label: {
-                    Label(clip.marks[moment] == nil || clip.automatic.contains(moment) ? "Mark here" : "Move here", systemImage: "scope")
-                        .font(.subheadline.bold()).foregroundStyle(Palette.rust)
-                }
-                Spacer()
-                if let index = clip.marks[moment] {
-                    Button(String(format: "Go to %.2fs", clip.frames[index].seconds)) {
-                        playing = false
-                        clip.index = index
-                    }.font(.footnote.monospacedDigit())
-                    Button { clip.clear(moment); invalid = false } label: {
-                        Image(systemName: "xmark.circle").padding(6)
-                    }.accessibilityLabel("Clear marker")
-                }
-            }
-            if invalid { Text("This conflicts with the order of other markers. Move or clear the conflicting marker first.").foregroundStyle(Palette.rust) }
-            if let offset = clip.milliseconds(from: .dip, to: .lift) {
-                Text("Lift relative to low point: \(signed(offset))").font(.subheadline.bold())
-            }
-            if let elapsed = clip.milliseconds(from: .lift, to: .release) {
-                Text("Lift to release: \(elapsed) ms").font(.subheadline.bold())
-            }
+            actionPicker
+            if clip.isShot { shotTools }
+        }
+        .sheet(isPresented: $adjusting) {
+            JointEditor(clip:$clip, hand:hand, angle:selectedAngle)
+        }
+        .onChange(of: clip.action) { _, _ in
+            playing = false
+            invalid = false
+            pendingInspection = nil
         }
         .onChange(of: moment) { _, event in
             playing = false
             invalid = false
-            if let i = clip.marks[event] { clip.index = i }
+            if let i = pendingInspection ?? clip.marks[event], clip.frames.indices.contains(i) { clip.index = i }
+            pendingInspection = nil
         }
         .task(id: playing) {
             guard playing else { return }
@@ -229,9 +307,192 @@ struct Review: View {
         }
     }
 
+    private var showPlayer: Bool { clip.isShot && !clip.uncertainShooter }
+
+    @ViewBuilder private var actionPicker: some View {
+        HStack {
+            Text("Action").font(.subheadline.bold())
+            Spacer()
+            Picker("Action", selection: $clip.action) {
+                ForEach(ClipAction.allCases, id: \.self) { action in
+                    Text(action.rawValue).tag(action)
+                }
+            }.labelsHidden().pickerStyle(.menu)
+        }
+        if clip.action == .review {
+            Text("Check the full play. A pass or layup can also send the ball upward. Choose Shot only if you can confirm a regular shot.")
+                .font(.subheadline).foregroundStyle(Palette.rust)
+            if let index = clip.flightReviewFrame {
+                Button("Inspect rising ball") {
+                    playing = false
+                    clip.index = index
+                }.buttonStyle(.bordered)
+            }
+        } else if !clip.isShot {
+            Text("Excluded from shot reports, comparisons and reference profiles. Choose Shot to return to your markers.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var shotTools: some View {
+        if angle != .hands {
+            if clip.uncertainShooter {
+                Label("Player unclear · Timing only", systemImage: "person.crop.circle.badge.questionmark")
+                    .font(.subheadline.bold()).foregroundStyle(Palette.rust)
+                Text("The shooter could not be identified. Body measurements are hidden even after you mark the time.")
+                    .font(.caption)
+            }
+            if !playing, let detail = clip.releaseDetail,
+               detail.neighbors(in: clip.frames).contains(clip.index) {
+                ReleaseStrip(frames: clip.frames, detail: detail, selected: clip.index) {
+                    inspect(.release, $0)
+                }
+            }
+            if !clip.uncertainShooter { trackingPanel }
+            if let flight = clip.possession?.flight ?? clip.flightReviewFrame, clip.marks[.release] == nil {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Review ball flight", systemImage: "basketball").font(.subheadline.bold())
+                    Text("Check the player and the first gap between the ball and fingertips. This shortcut only moves the playhead. Tap Mark here to set the time.")
+                        .font(.caption)
+                    Button("Inspect rising ball") { inspect(.release, flight) }.buttonStyle(.bordered)
+                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Palette.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+            }
+            if let review = clip.wristReviews[hand], clip.marks[.lift] == nil || clip.marks[.release] == nil {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Review wrist motion", systemImage: "hand.raised").font(.subheadline.bold())
+                    Text("Check the player and ball. Step to the correct frame, then tap Mark here. These shortcuts are excluded from your report.")
+                        .font(.caption)
+                    HStack {
+                        if clip.marks[.lift] == nil {
+                            Button("Wrist rising") { inspect(.lift, review.rise) }
+                        }
+                        if clip.marks[.release] == nil {
+                            Button("Wrist high") { inspect(.release, review.high) }
+                        }
+                    }.buttonStyle(.bordered)
+                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Palette.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+            }
+            if !clip.uncertainShooter {
+                Toggle("Show tracked joints", isOn: $skeleton).toggleStyle(.switch)
+            }
+            if angle.isSide && !clip.uncertainShooter {
+                let pose = clip.anglePose(at:clip.index,hand:hand)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 118))], spacing: 8) {
+                    ForEach(JointAngle.allCases) { joint in
+                        Button {
+                            playing = false
+                            selectedAngle = joint
+                            skeleton = true
+                        } label: {
+                            tile(joint.rawValue, degrees(joint.degrees(in: pose)))
+                                .overlay(RoundedRectangle(cornerRadius: 14)
+                                    .strokeBorder(selectedAngle == joint && skeleton ? Palette.orange : .clear, lineWidth: 2))
+                        }.buttonStyle(.plain)
+                    }
+                }
+                Button {
+                    playing = false
+                    adjusting = true
+                } label: {
+                    Label("Adjust " + selectedAngle.rawValue.lowercased() + " points", systemImage: "scope")
+                }.buttonStyle(.bordered)
+                if clip.edited(selectedAngle, at:clip.index, hand:hand) {
+                    Text("Manually adjusted on this frame").font(.caption.bold()).foregroundStyle(Palette.rust)
+                }
+                Text("Tap an angle to highlight it. These are 2D angles at this frame. A dash means a joint is unclear.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if !angle.isSide {
+                Text("Front and back views are for visual alignment. Joint angles require a side view.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        if angle != .hands {
+            PhaseTimeline(clip: clip, moment: $moment) { event in
+                playing = false
+                moment = event
+                if let i = clip.marks[event] { clip.index = i }
+            }
+        }
+        Picker("Review event", selection: $moment) {
+            ForEach(Moment.allCases) { event in
+                Text(event.rawValue + (clip.marks[event] == nil ? "" : " ✓")).tag(event)
+            }
+        }.pickerStyle(.menu)
+        if clip.automatic.contains(moment) {
+            let assisted = clip.tracking.assisted.contains(moment)
+            Label(assisted ? "Assisted estimate · Verify the frame" : "Auto estimate · Check the frame", systemImage: "scope")
+                .font(.subheadline.bold()).foregroundStyle(Palette.rust)
+            if moment == .takeoff || moment == .landing {
+                Text("Estimated from ankle motion and visible shoe edges when available. Check toe contact manually.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            if assisted && moment == .lift && clip.usesEarlierLift {
+                Text("Both hands rose before the ball track became clear. Check that the same player started lifting the ball here, then confirm the frame.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if assisted && moment == .lift && clip.overheadLift != nil {
+                Text("A wrist and the area around the ball moved up before a gap in tracking. Check the player and the first frame of the lift.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if assisted && clip.overheadPath != nil {
+                Text("Only a short view of the raised hands was clear. Check the player and the first gap between the ball and fingertips, then tap Mark here.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if assisted && clip.useRaisedSubject {
+                Text("This estimate follows the ball and raised hands. Check the player, ball and frame, then tap Mark here to confirm or adjust.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if assisted && moment == .release && clip.possession != nil {
+                Text("A closer view recovered a raised wrist after the pose was lost. Either hand may support this estimate. Check the fingertips, then use Mark here to confirm or move the marker.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if assisted && clip.tracking.usedProfile {
+                Text("Side view. The shooting wrist was unclear. Check the ball and both hands, then use Mark here to confirm or correct the estimate.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if assisted {
+                Text("The first pass had limited ball evidence. Check the ball and wrist before comparing times. Use Mark here to confirm or move the marker.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if moment == .release {
+                Text("Estimated from the growing gap between ball and wrist. Fingertip contact can end earlier.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        } else if clip.tracking.suggestions[moment] != nil {
+            Button("Restore estimate") {
+                playing = false
+                invalid = !clip.restore(moment)
+                if !invalid, let i = clip.marks[moment] { clip.index = i }
+            }.foregroundStyle(Palette.rust)
+        }
+        Text(moment.instruction).font(.subheadline)
+        HStack {
+            Button {
+                playing = false
+                invalid = !clip.mark(moment)
+            } label: {
+                Label(clip.marks[moment] == nil || clip.automatic.contains(moment) ? "Mark here" : "Move here", systemImage: "scope")
+                    .font(.subheadline.bold()).foregroundStyle(Palette.rust)
+            }
+            Spacer()
+            if let index = clip.marks[moment] {
+                Button(String(format: "Go to %.2fs", clip.frames[index].seconds)) {
+                    playing = false
+                    clip.index = index
+                }.font(.footnote.monospacedDigit())
+                Button { clip.clear(moment); invalid = false } label: {
+                    Image(systemName: "xmark.circle").padding(6)
+                }.accessibilityLabel("Clear marker")
+            }
+        }
+        if invalid { Text("This conflicts with the order of other markers. Move or clear the conflicting marker first.").foregroundStyle(Palette.rust) }
+        if let offset = clip.milliseconds(from: .dip, to: .lift) {
+            Text("Lift relative to low point: \(signed(offset))").font(.subheadline.bold())
+        }
+        if let elapsed = clip.milliseconds(from: .lift, to: .release) {
+            Text("Lift to release: \(elapsed) ms").font(.subheadline.bold())
+        }
+    }
+
     private func inspect(_ event: Moment, _ index: Int) {
         playing = false
         invalid = false
+        pendingInspection = event == moment ? nil : index
         moment = event
         clip.index = index
     }
@@ -387,15 +648,22 @@ struct Comparison: View {
             Text(title).font(.headline)
             if let i = clip.sampleIndex(around: moment, offsetMS: Int(offsetMS)) {
                 let frame = clip.frames[i]
-                Still(frame: frame, hand: side, skeleton: angle != .hands, ball: clip.tracking.path[i])
+                Still(frame: frame, hand: side, skeleton: angle != .hands && !clip.uncertainShooter,
+                      ball: clip.uncertainShooter ? nil : clip.tracking.path[i],
+                      anglePose: clip.anglePose(at:i,hand:side))
                 if let anchor = clip.marks[moment] {
                     let delta = Int(((frame.seconds - clip.frames[anchor].seconds)*1000).rounded())
                     Text(delta == 0 ? (clip.automatic.contains(moment) ? "Auto estimate" : "Manual") : signed(delta))
                         .font(.caption.bold().monospacedDigit())
                 }
-                if angle.isSide {
-                    Text("Elbow   " + degrees(frame.pose(side).elbow))
-                    Text("Knee    " + degrees(frame.pose(side).knee))
+                if angle.isSide && !clip.uncertainShooter {
+                    ForEach(JointAngle.allCases) { joint in
+                        HStack {
+                            Text(joint.rawValue)
+                            Spacer()
+                            Text(degrees(joint.degrees(in: clip.anglePose(at:i,hand:side)))).monospacedDigit()
+                        }.font(.subheadline)
+                    }
                 }
             } else if clip.marks[moment] != nil {
                 Text("No frame at this time.").font(.subheadline)

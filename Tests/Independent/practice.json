@@ -1,0 +1,255 @@
+{
+  "fps": 30,
+  "toleranceFrames": 2,
+  "commit": "8ad2d38189e03aa62d65e72a088f0e53fdd8ebe5",
+  "sources": {
+    "cn": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/b/b0/%E4%B8%AD%E5%9B%BD%E7%94%B7%E7%AF%AE%E5%9C%A8%E4%BA%AC%E5%85%AC%E5%BC%80%E8%AE%AD%E7%BB%83_%E5%B0%86%E8%BF%8E%E5%AE%9E%E6%88%98%E6%A3%80%E9%AA%8C.webm",
+      "sha256": "9273fb2918339e43e768e8c6fb9bfbf29b8ed3767087ccfce08884ebab854c83"
+    }
+  },
+  "cases": [
+    {
+      "id": "gym-front",
+      "source": "cn",
+      "start": 17,
+      "end": 97,
+      "crop": "720:1020:960:16",
+      "category": "Practice",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {
+        "Ball lift": 29,
+        "Release": 45
+      },
+      "absent": []
+    },
+    {
+      "id": "gym-side",
+      "source": "cn",
+      "start": 226,
+      "end": 335,
+      "crop": "708:1080:208:0",
+      "category": "Practice",
+      "view": "Right",
+      "hand": "Right",
+      "frames": {
+        "Ball lift": 39
+      },
+      "absent": []
+    },
+    {
+      "id": "blocked-a",
+      "source": "cn",
+      "start": 380,
+      "end": 418,
+      "crop": "740:1052:1028:20",
+      "category": "Severe occlusion",
+      "view": "Left",
+      "hand": "Right",
+      "frames": {
+        "Release": 29
+      },
+      "absent": []
+    },
+    {
+      "id": "blocked-b",
+      "source": "cn",
+      "start": 418,
+      "end": 467,
+      "crop": "740:1052:1028:20",
+      "category": "Severe occlusion",
+      "view": "Left",
+      "hand": "Right",
+      "frames": {
+        "Release": 13
+      },
+      "absent": []
+    },
+    {
+      "id": "bounce",
+      "source": "cn",
+      "start": 736,
+      "end": 844,
+      "crop": "940:1040:340:0",
+      "category": "No shot",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {},
+      "absent": [
+        "Ball lift",
+        "Release"
+      ]
+    }
+  ],
+  "points": {
+    "gym-front": {
+      "size": [
+        120,
+        170
+      ],
+      "first": 27,
+      "step": 3,
+      "ball": [
+        [
+          73,
+          103,
+          5
+        ],
+        [
+          70,
+          102,
+          5
+        ],
+        [
+          67,
+          100,
+          5
+        ],
+        [
+          63,
+          85,
+          5
+        ],
+        [
+          59,
+          78,
+          5
+        ],
+        [
+          55,
+          69,
+          5
+        ],
+        [
+          46,
+          46,
+          5
+        ],
+        [
+          35,
+          23,
+          5
+        ]
+      ],
+      "shoulder": [
+        [
+          74,
+          90
+        ],
+        [
+          72,
+          90
+        ],
+        [
+          69,
+          90
+        ],
+        [
+          65,
+          94
+        ],
+        [
+          62,
+          94
+        ],
+        [
+          61,
+          91
+        ],
+        [
+          59,
+          87
+        ],
+        [
+          55,
+          83
+        ]
+      ]
+    },
+    "gym-side": {
+      "size": [
+        118,
+        180
+      ],
+      "first": 42,
+      "step": 3,
+      "ball": [
+        [
+          85,
+          100,
+          8
+        ],
+        [
+          87,
+          94,
+          8
+        ],
+        [
+          87,
+          86,
+          8
+        ],
+        [
+          85,
+          66,
+          8
+        ],
+        [
+          77,
+          54,
+          8
+        ],
+        [
+          63,
+          37,
+          8
+        ],
+        [
+          62,
+          27,
+          8
+        ],
+        [
+          64,
+          6,
+          8
+        ]
+      ],
+      "shoulder": [
+        [
+          63,
+          82
+        ],
+        [
+          63,
+          82
+        ],
+        [
+          63,
+          82
+        ],
+        [
+          61,
+          80
+        ],
+        [
+          61,
+          77
+        ],
+        [
+          56,
+          69
+        ],
+        [
+          55,
+          59
+        ],
+        [
+          54,
+          50
+        ]
+      ]
+    }
+  }
+}

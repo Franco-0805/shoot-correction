@@ -146,67 +146,9 @@ struct Tracking: Sendable {
         var bottom: Double
     }
 
-    // Keep the best predecessor of every candidate. A persistent static object
-    // cannot win just because it was visible longer than the shot.
     static func analyze(_ frames: [Sample], hand: Hand, sideView: Bool = false) -> Tracking {
         guard let aspect = frames.first?.right.aspect else { return Tracking() }
-        var nodes = [Node]()
-        var winner: Int?
-        var best = 0.0
-        for (i, frame) in frames.enumerated() {
-            let pose = frame.pose(hand)
-            let end = nodes.count
-            for ball in frame.candidates {
-                let r = ball.radius
-                let y = ball.center.y
-                let held = pose.points[.wrist].map { ball.distance(to: $0, aspect: aspect) < 2.65*r } ?? false
-                if let s = pose.points[.shoulder], let hip = pose.points[.hip] {
-                    let torso = hypot((s.x-hip.x)*aspect,s.y-hip.y)
-                    if torso > 0.08 && !(0.09...0.39).contains(r/torso) { continue }
-                }
-                let base = ball.quality + (held ? 2.0 : 0)
-                var node = Node(i: i, ball: ball, motion: BallMotion(ball,aspect: aspect), score: base, first: i, top: y, bottom: y)
-                for j in (0..<end).reversed() {
-                    let prev = nodes[j]
-                    let dt = frame.seconds-frames[prev.i].seconds
-                    if dt > 0.145 { break }
-                    if dt > 0.115 && !held { continue }
-                    let size = (r + prev.ball.radius)/2
-                    let drift = abs(r-prev.ball.radius)/size
-                    let step = prev.ball.distance(to: ball.center, aspect: aspect)/size
-                    guard dt > 0, step < 0.85+dt*100, drift < 0.43 else { continue }
-                    let update = prev.motion.update(ball, aspect: aspect, dt: dt)
-                    let deviation = update.residual
-                    if dt > 0.08 && deviation > 3.5 { continue }
-                    let rise = min(2, max(0, (prev.ball.center.y-y)/size))
-                    let penalty = 1.6*drift + 0.42*deviation + 0.48*Double(i-prev.i-1)
-                    let score = prev.score + base + rise - penalty
-                    if score > node.score {
-                        node.score = score
-                        node.motion = update.state
-                        node.parent = j
-                        node.first = prev.first
-                        node.top = min(prev.top,y)
-                        node.bottom = max(prev.bottom,y)
-                    }
-                }
-                let range = (node.bottom-node.top)/r
-                // A long-lived small background blob must not outrank a
-                // short, large upward excursion near the hands.
-                let rank = node.score * min(1,range/7)
-                if range > 1.2, i-node.first >= 3, rank > best {
-                    best = rank
-                    winner = nodes.count
-                }
-                nodes.append(node)
-            }
-        }
-        var result = Tracking()
-        while let j = winner {
-            let node = nodes[j]
-            result.path[node.i] = node.ball
-            winner = node.parent
-        }
+        var result = linkedPath(frames, hand: hand, aspect: aspect)
         var anchors = result.events(frames, hand: hand, aspect: aspect)
         let patchTrack = result.path.values.contains { $0.source == .patch }
         if patchTrack {
@@ -396,5 +338,261 @@ struct Tracking: Sendable {
             break
         }
         return marks
+    }
+}
+
+extension Tracking {
+    /// Retry a missed shot on a single raised-arm track. Only the portion
+    /// moving with the wrists can accumulate possession evidence. Later
+    /// flight boxes cannot outvote a shorter, better supported hold.
+    static func associated(_ frames: [Sample], hand: Hand) -> Tracking? {
+        let bodies = frames.map { BodyCandidate(left:$0.left, right:$0.right) }
+        let sizes = bodies.compactMap(\.size).sorted()
+        guard sizes.count >= 3, let aspect = frames.first?.right.aspect else { return nil }
+        let unit = sizes[sizes.count/2]
+        func time(_ i: Int) -> Double { frames[i].seconds }
+        func gap(_ ball: Ball, _ point: CGPoint) -> Double {
+            ball.distance(to: point,aspect:aspect)/unit
+        }
+        struct Link {
+            let index: Int
+            let ball: Ball
+            let near: Bool
+            var score: Double
+            var parent: Int?
+        }
+        var nodes = [Link]()
+        var winner: Int?
+        var confirmed: Int?
+        for (i,f) in frames.enumerated() {
+            let end = nodes.count
+            let body = bodies[i]
+            let wrist = body.midpoint(.wrist)
+            for ball in f.candidates {
+                let radius = ball.radius/unit
+                guard (0.115...0.32).contains(radius) else { continue }
+                let d = wrist.map { gap(ball,$0) } ?? .infinity
+                let held = d < min(0.5,2.65*radius)
+                let independent = ball.source != .patch
+                let high = wrist.map { $0.y < (body.midpoint(.shoulder)?.y ?? 0) } ?? false
+                let offset = high ? 0.17*unit : 0
+                let error = wrist.map { gap(ball,CGPoint(x:$0.x,y:$0.y-offset)) } ?? 1
+                // At full extension, fingertips and moving sleeves often
+                // generate patch boxes. Do not reward these for lingering.
+                let patch = high && !independent
+                let support = held ? (patch ? 1.05 : 2.3)-6*error : -1.6
+                let evidence = support + (independent ? 1.05 : 0) + 0.3*ball.quality
+                var node = Link(index:i, ball:ball, near:held, score:evidence, parent:nil)
+                for j in (0..<end).reversed() {
+                    let prev = nodes[j], dt = time(i)-time(prev.index)
+                    if dt > 0.14 { break }
+                    let travel = gap(ball,prev.ball.center)
+                    let rise = (prev.ball.center.y-ball.center.y)/unit
+                    guard dt > 0, rise >= -0.14, travel < 0.18+8*dt,
+                          abs(ball.center.x-prev.ball.center.x)*aspect/unit < 0.16+4*dt else { continue }
+                    let cost = 0.7*abs(log(ball.radius/prev.ball.radius)) + 2*(travel-rise)
+                        + 0.5*Double(i-prev.index-1)
+                    let score = prev.score + evidence + rise - cost
+                    if score > node.score { node.score = score; node.parent = j }
+                }
+                if held, let s = body.midpoint(.shoulder), let w = wrist,
+                   s.y-w.y > 0.24*unit, w.y-ball.center.y > (independent ? -0.06 : 0.09)*unit,
+                   node.score > (winner.map { nodes[$0].score } ?? 0) {
+                    winner = nodes.count
+                    if independent { confirmed = winner }
+                }
+                nodes.append(node)
+            }
+        }
+        // Once the real ball exits, a follow-through can generate many
+        // wrist patches. Prefer the last verified overhead contact.
+        if let confirmed { winner = confirmed }
+        guard let end = winner else { return nil }
+        var path = [Int:Ball](), contact = [Int]()
+        while let j = winner {
+            let node = nodes[j]
+            path[node.index] = node.ball
+            if node.near { contact.append(node.index) }
+            winner = node.parent
+        }
+        let top = nodes[end].index
+        contact.reverse()
+        guard contact.count >= 4, let start = contact.first,
+              time(top)-time(start) >= 0.09, let first = path[start],
+              first.center.y-nodes[end].ball.center.y > 0.42*unit,
+              let shoulder = bodies[top].midpoint(.shoulder),
+              contact.contains(where: { i in
+                  guard let w = bodies[i].midpoint(.wrist), let s = bodies[i].midpoint(.shoulder),
+                        let high = bodies[top].midpoint(.wrist) else { return false }
+                  return (w.y-s.y)-(high.y-shoulder.y) > 0.35*unit
+              }) else { return nil }
+        // Continue up from the last contact, with bounded gaps and scale.
+        // A second ball moving horizontally across the hands must not win.
+        var last = top
+        for i in frames.indices where i > top {
+            let dt = time(i)-time(last)
+            guard dt > 0, dt <= 0.115, time(i)-time(top) <= 0.30, let prior = path[last] else { break }
+            let previous = path.keys.filter { $0 < last }.max().flatMap { path[$0] }
+            let matches = frames[i].candidates.compactMap { b -> (Ball,Double)? in
+                let rise = (prior.center.y-b.center.y)/unit
+                let dx = abs(b.center.x-prior.center.x)*aspect/unit
+                guard (0.115...0.32).contains(b.radius/unit), (0.55...1.8).contains(b.radius/prior.radius),
+                      rise > 0.025, rise <= 0.16+16*dt, dx < 0.12+5*dt, dx < rise+0.08 else { return nil }
+                if let previous, b.source == .patch {
+                    let v = (prior.center.x-previous.center.x)*aspect/unit
+                    if abs(v) > 0.09 && dx > 0.11 && v*(b.center.x-prior.center.x) < 0 { return nil }
+                }
+                return (b,dx + 0.15*abs(log(b.radius/prior.radius)) - 0.1*b.quality + (b.source == .patch ? 0.22 : 0))
+            }.sorted { $0.1 < $1.1 }
+            guard let (b,cost) = matches.first else { continue }
+            if matches.dropFirst().contains(where: { $0.1 < cost+0.07 && gap(b,$0.0.center) > 0.24 }) { break }
+            path[i] = b
+            last = i
+        }
+        guard path.values.contains(where: { $0.source != .patch }) else { return nil }
+        path = Basketball.bridge(path,in:frames,seed:top)
+        let detector = PhaseDetector(frames:frames, hand:hand, path:path)
+        let release = detector.separation(near:top, scale:unit)
+        // When the ball exits the frame, a verified rise can stand alone.
+        // Require non-patch evidence near the hands for lift-only estimates.
+        let solid = contact.filter { path[$0]?.source != .patch }
+        guard release != nil || solid.contains(where: { time(top)-time($0) < 0.14 }) else { return nil }
+        var marks = [Moment:Int]()
+        if let release { marks[.release] = release }
+        if let lift = detector.associatedLift(before:top, scale:unit) {
+            marks[.lift] = lift
+        }
+        guard !marks.isEmpty else { return nil }
+        return Tracking(path:path, suggestions:detector.detect(anchors:marks), assisted:Set(marks.keys))
+    }
+}
+
+extension Tracking {
+    // Keep the best predecessor of every candidate. A persistent static object
+    // cannot win just because it was visible longer than the shot.
+    static func linkedPath(_ frames: [Sample], hand: Hand, aspect: Double, rising: Bool = false) -> Tracking {
+        var nodes = [Node]()
+        var winner: Int?
+        var best = 0.0
+        for (i, frame) in frames.enumerated() {
+            let pose = frame.pose(hand)
+            let end = nodes.count
+            for ball in frame.candidates {
+                let r = ball.radius
+                let y = ball.center.y
+                let held = pose.points[.wrist].map { ball.distance(to: $0, aspect: aspect) < 2.65*r } ?? false
+                if let s = pose.points[.shoulder], let hip = pose.points[.hip] {
+                    let torso = hypot((s.x-hip.x)*aspect,s.y-hip.y)
+                    if torso > 0.08 && !(0.09...0.39).contains(r/torso) { continue }
+                }
+                let base = ball.quality + (held ? (rising ? 0.4 : 2.0) : 0)
+                var node = Node(i: i, ball: ball, motion: BallMotion(ball,aspect: aspect), score: base, first: i, top: y, bottom: y)
+                for j in (0..<end).reversed() {
+                    let prev = nodes[j]
+                    let dt = frame.seconds-frames[prev.i].seconds
+                    if dt > 0.145 { break }
+                    if dt > 0.115 && !held { continue }
+                    let size = (r + prev.ball.radius)/2
+                    let drift = abs(r-prev.ball.radius)/size
+                    let step = prev.ball.distance(to: ball.center, aspect: aspect)/size
+                    guard dt > 0, step < 0.85+dt*100, drift < 0.43 else { continue }
+                    if rising {
+                        let dx = abs(ball.center.x-prev.ball.center.x)*aspect
+                        guard y-prev.top < 0.68*r, dx < (0.60+22*dt)*r else { continue }
+                    }
+                    let update = prev.motion.update(ball, aspect: aspect, dt: dt)
+                    let deviation = update.residual
+                    if dt > 0.08 && deviation > 3.5 { continue }
+                    let rise = min(2, max(0, (prev.ball.center.y-y)/size))
+                    let penalty = 1.6*drift + 0.42*deviation + 0.48*Double(i-prev.i-1)
+                    let score = prev.score + base + (rising ? 2.0 : 1.0)*rise - penalty
+                    if score > node.score {
+                        node.score = score
+                        node.motion = update.state
+                        node.parent = j
+                        node.first = prev.first
+                        node.top = min(prev.top,y)
+                        node.bottom = max(prev.bottom,y)
+                    }
+                }
+                let range = (node.bottom-node.top)/r
+                // A long-lived small background blob must not outrank a
+                // short, large upward excursion near the hands.
+                let rank = node.score * min(1,range/7)
+                if range > 1.2, i-node.first >= 3, rank > best {
+                    best = rank
+                    winner = nodes.count
+                }
+                nodes.append(node)
+            }
+        }
+        var result = Tracking()
+        while let j = winner {
+            let node = nodes[j]
+            result.path[node.i] = node.ball
+            winner = node.parent
+        }
+        return result
+    }
+}
+
+extension Tracking {
+    /// A short ascending track can help a person find the relevant frames
+    /// even when defenders obscure both arms. It cannot establish ownership.
+    static func flightReview(in frames: [Sample]) -> FlightReview? {
+        flightReviews(in:frames).first
+    }
+
+    static func flightReviews(in frames: [Sample]) -> [FlightReview] {
+        guard let aspect = frames.first?.right.aspect else { return [] }
+        func learned(_ b: Ball) -> Bool { b.source == .model || b.source == .both }
+        var candidates = [(review: FlightReview, score: Double)]()
+        var first: (frame: Int, ball: Ball)?
+        for (j,f) in frames.enumerated() {
+            var best: (review: FlightReview, score: Double)?
+            for b in f.candidates where learned(b) && b.center.y < 0.36 {
+                let r = b.radius
+                func neighbors(_ direction: Int) -> [(Int,Ball,Double)] {
+                    var result = [(Int,Ball,Double)]()
+                    for i in stride(from:j+direction,to:direction > 0 ? frames.count : -1,by:direction) {
+                        let dt = abs(frames[i].seconds-f.seconds)
+                        if dt > 0.085 { break }
+                        guard dt > 0 else { continue }
+                        for other in frames[i].candidates where other.source != .patch {
+                            let rise = (b.center.y-other.center.y)*Double(direction)/r
+                            let dx = abs(b.center.x-other.center.x)*aspect/r
+                            guard (0.62...1.55).contains(other.radius/r), rise > 0.65,
+                                  (16...105).contains(rise/dt), dx < 0.35+rise else { continue }
+                            result.append((i,other,dt))
+                        }
+                    }
+                    return result
+                }
+                let prior = neighbors(-1), later = neighbors(1)
+                for (i,a,dt) in prior {
+                    for (k,c,span) in later where learned(a) || learned(c) {
+                        let t = dt/(dt+span)
+                        let middle = CGPoint(x:a.center.x+(c.center.x-a.center.x)*t,
+                                             y:a.center.y+(c.center.y-a.center.y)*t)
+                        let deviation = b.distance(to:middle,aspect:aspect)/r
+                        let rise = (a.center.y-c.center.y)/r
+                        guard deviation < 0.85, rise > 2.4 else { continue }
+                        if let seed = first {
+                            if f.seconds-frames[seed.frame].seconds > 0.24 ||
+                                abs(seed.ball.center.x-b.center.x)*aspect > 6*r { return [] }
+                        } else { first = (j,b) }
+                        let score = rise/(span+dt) - 15*deviation
+                        if score > (best?.score ?? 0) {
+                            best = (FlightReview(index:j,ball:b,prior:.init(index:i,ball:a),
+                                                 later:.init(index:k,ball:c)),score)
+                        }
+                    }
+                }
+            }
+            if let best { candidates.append(best) }
+        }
+        // Peak speed can occur just before the gap opens. Keep adjacent
+        // observations of the same flight for an independent pixel check.
+        return candidates.sorted { $0.score > $1.score }.map { $0.review }
     }
 }

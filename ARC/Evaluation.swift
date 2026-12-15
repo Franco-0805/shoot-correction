@@ -13,27 +13,59 @@ enum MetricGroup: String, CaseIterable, Identifiable {
 
 enum Metric: String, Codable, CaseIterable, Identifiable {
     case liftOffset, liftDuration, setDuration, loading, armDelay, apexOffset
-    case knee, hip, elbowSet, elbowRelease, setHeight, releaseHeight
+    case liftVsDrive, driveHeight, setHeight, releaseHeight
+    // Keep the original raw values for existing profiles.
+    case knee, hip, shoulderLow, elbowLow
+    case kneeLift, hipLift, shoulderLift, elbowLift
+    case kneeDrive, hipDrive, shoulderDrive, elbowDrive
+    case kneeSet, hipSet, shoulderSet, elbowSet
+    case kneeRelease, hipRelease, shoulderRelease, elbowRelease
+
     var id: Self { self }
+    var angle: (stage: Moment, joint: JointAngle)? {
+        switch self {
+        case .knee: return (.dip,.knee)
+        case .hip: return (.dip,.hip)
+        case .shoulderLow: return (.dip,.shoulder)
+        case .elbowLow: return (.dip,.elbow)
+        case .kneeLift: return (.lift,.knee)
+        case .hipLift: return (.lift,.hip)
+        case .shoulderLift: return (.lift,.shoulder)
+        case .elbowLift: return (.lift,.elbow)
+        case .kneeDrive: return (.drive,.knee)
+        case .hipDrive: return (.drive,.hip)
+        case .shoulderDrive: return (.drive,.shoulder)
+        case .elbowDrive: return (.drive,.elbow)
+        case .kneeSet: return (.set,.knee)
+        case .hipSet: return (.set,.hip)
+        case .shoulderSet: return (.set,.shoulder)
+        case .elbowSet: return (.set,.elbow)
+        case .kneeRelease: return (.release,.knee)
+        case .hipRelease: return (.release,.hip)
+        case .shoulderRelease: return (.release,.shoulder)
+        case .elbowRelease: return (.release,.elbow)
+        default: return nil
+        }
+    }
     var label: String {
         switch self {
         case .liftOffset: return "Lift vs. hip low point"
+        case .liftVsDrive: return "Lift vs. leg drive"
         case .liftDuration: return "Lift to release"
         case .setDuration: return "Set to release"
         case .loading: return "Dip duration"
         case .armDelay: return "Arm extension vs. leg drive"
         case .apexOffset: return "Release vs. jump apex"
-        case .knee: return "Knee at low point"
-        case .hip: return "Hip at low point"
-        case .elbowSet: return "Elbow at set"
-        case .elbowRelease: return "Elbow at release"
+        case .driveHeight: return "Ball above hip at leg drive"
         case .setHeight: return "Ball height at set"
         case .releaseHeight: return "Ball height at release"
+        default: return (angle?.joint.rawValue ?? "Angle") + " at " + event.rawValue.lowercased()
         }
     }
     var interval: (Moment,Moment)? {
         switch self {
         case .liftOffset: return (.dip,.lift)
+        case .liftVsDrive: return (.drive,.lift)
         case .liftDuration: return (.lift,.release)
         case .setDuration: return (.set,.release)
         case .loading: return (.down,.dip)
@@ -43,16 +75,17 @@ enum Metric: String, Codable, CaseIterable, Identifiable {
         }
     }
     var event: Moment {
+        if let angle { return angle.stage }
         if let (_,end) = interval { return end }
         switch self {
-        case .knee, .hip: return .dip
-        case .elbowSet, .setHeight: return .set
+        case .driveHeight: return .drive
+        case .setHeight: return .set
         default: return .release
         }
     }
     var group: MetricGroup {
         if interval != nil { return .timing }
-        return self == .setHeight || self == .releaseHeight ? .path : .body
+        return angle == nil ? .path : .body
     }
     var unit: String {
         switch group {
@@ -65,9 +98,19 @@ enum Metric: String, Codable, CaseIterable, Identifiable {
         let n = Int(value.rounded())
         return (signed && n > 0 ? "+" : "") + String(n) + unit
     }
+    // Additional snapshots are descriptive. Avoid inferring a technique fault
+    // from a single projected angle or the start of hip motion.
+    var descriptiveOnly: Bool {
+        switch self {
+        case .liftVsDrive, .driveHeight: return true
+        case .knee, .hip, .elbowSet, .elbowRelease: return false
+        default: return angle != nil
+        }
+    }
     // Review prompts describe a reference difference, not an optimal technique.
     func cue(higher: Bool) -> String {
         switch self {
+        case .liftVsDrive, .driveHeight: return "Check the ball and hips at the start of leg drive."
         case .liftOffset: return "Your lift starts " + (higher ? "later" : "earlier") + " relative to the hip low point. Try starting the ball " + (higher ? "a little earlier." : "a little later.")
         case .liftDuration: return higher ? "Your lift takes longer. Check for a pause between gathering and releasing." : "Your lift is quicker. Rehearse the reference rhythm at half speed."
         case .setDuration: return higher ? "You spend longer between set and release. Watch the transition into extension." : "Your set-to-release interval is shorter. Compare the final arm motion."
@@ -77,6 +120,7 @@ enum Metric: String, Codable, CaseIterable, Identifiable {
         case .knee, .hip: return "You show " + (higher ? "less" : "more") + " bend at the low point. Compare both side views before changing your stance."
         case .elbowSet, .elbowRelease: return "Your elbow is " + (higher ? "straighter." : "more bent.") + " Check the shoulder, elbow and wrist overlay at this marker."
         case .setHeight, .releaseHeight: return "The ball is " + (higher ? "higher" : "lower") + " relative to your shoulder. Check the ball ring and camera angle."
+        default: return "Compare the joint positions at this marker."
         }
     }
 }
@@ -90,13 +134,14 @@ struct Reading: Codable {
     var sensitivity: Double? = nil
     var cycleMS: Double? = nil
     var assisted: Bool? = nil
+    var editedJoints: Bool? = nil
 }
 
 extension Clip {
     // A lift with no release can also be a pass. Derived landmarks may
     // depend on the same uncertain anchor even if both endpoints look stable.
     var needsTimingReview: Bool {
-        marks[.release] == nil || !automatic.isDisjoint(with: tracking.assisted)
+        !isShot || marks[.release] == nil || !automatic.isDisjoint(with: tracking.assisted)
     }
 }
 
@@ -109,11 +154,30 @@ struct ShotSummary: Codable, Identifiable {
     let coordination: Coordination?
     func reading(_ metric: Metric) -> Reading? { readings.first { $0.metric == metric } }
 
+    var angleStages: [Moment] {
+        [.dip, .lift, .drive, .set, .release].filter { stage in
+            readings.contains { $0.metric.angle?.stage == stage }
+        }
+    }
+
+    // Prefer a full set of visible joints. Break ties in favor of release.
+    var preferredAngleStage: Moment? {
+        func count(_ stage: Moment) -> Int {
+            readings.filter { $0.metric.angle?.stage == stage }.count
+        }
+        return angleStages.reversed().max { count($0) < count($1) }
+    }
+
     init(_ clip: Clip, hand: Hand, view: Viewpoint, type: ShotType) {
         self.id = clip.id
         self.hand = hand
         self.view = view
         self.type = type
+        guard clip.isShot else {
+            readings = []
+            coordination = nil
+            return
+        }
         let pending = clip.needsTimingReview ? clip.automatic : []
         coordination = clip.needsTimingReview ? nil : Coordination(clip, hand: hand, view: view)
         readings = Metric.allCases.compactMap { metric in
@@ -144,16 +208,23 @@ struct ShotSummary: Codable, Identifiable {
                                samplingMS: largest, sensitivity: supported && !assisted ? radius : nil,
                                cycleMS: cycle, assisted: assisted)
             }
+            // Confirming an event time does not identify the shooter's joints.
+            guard !clip.uncertainShooter else { return nil }
             func measure(_ index: Int) -> Double? {
                 let pose = clip.frames[index].pose(hand)
+                if let angle = metric.angle {
+                    return view.isSide ? angle.joint.degrees(in: clip.anglePose(at:index,hand:hand)) : nil
+                }
                 switch metric {
-                case .knee: return view.isSide ? pose.knee : nil
-                case .hip: return view.isSide ? pose.angle(.shoulder,.hip,.knee) : nil
-                case .elbowSet,.elbowRelease: return view.isSide ? pose.elbow : nil
-                case .setHeight,.releaseHeight:
+                case .driveHeight, .setHeight, .releaseHeight:
                     guard let s = pose.points[.shoulder], let h = pose.points[.hip], let ball = clip.tracking.path[index] else { return nil }
                     let length = hypot((h.x-s.x)*pose.aspect,h.y-s.y)
                     guard length > 0.06 else { return nil }
+                    if metric == .driveHeight {
+                        guard let wrist = pose.points[.wrist],
+                              ball.distance(to: wrist, aspect: pose.aspect) <= 2.5*ball.radius else { return nil }
+                        return 100 * Double(h.y - ball.center.y) / Double(length)
+                    }
                     return 100 * Double(s.y - ball.center.y) / Double(length)
                 default: return nil
                 }
@@ -170,9 +241,14 @@ struct ShotSummary: Codable, Identifiable {
             let limit: Double = metric.group == .path ? 24 : 16
             let spike = changes.count == 2 && changes[0]*changes[1] > 0 && changes.allSatisfy { abs($0) > limit }
             let assisted = pending.contains(metric.event)
+            let edited = metric.angle.map { clip.edited($0.joint,at:i,hand:hand) } ?? false
+            // A corrected still does not validate the adjacent automatic estimates.
+            let touchesEdit = metric.angle.map { angle in
+                (i-1...i+1).contains { clip.edited(angle.joint,at:$0,hand:hand) }
+            } ?? false
             return Reading(metric: metric, value: value, automatic: auto, samplingMS: 0,
-                           sensitivity: changes.count == 2 && !spike && !assisted ? changes.map(abs).max() : nil,
-                           assisted: assisted)
+                           sensitivity: changes.count == 2 && !spike && !assisted && !touchesEdit ? changes.map(abs).max() : nil,
+                           assisted: assisted, editedJoints: edited ? true : nil)
         }
     }
 }
@@ -319,7 +395,7 @@ struct Report {
         rows = shot.readings.compactMap { Finding($0, against: samples, history: past) }
         // Prefer repeatable differences. Two intervals sharing a marker can be
         // explained by one edit, so only one becomes a headline.
-        let ranked = rows.filter { $0.evidence == .repeated || $0.evidence == .single }.sorted {
+        let ranked = rows.filter { !$0.id.descriptiveOnly && ($0.evidence == .repeated || $0.evidence == .single) }.sorted {
             if $0.evidence != $1.evidence { return $0.evidence == .repeated }
             let left = ($0.distance*10).rounded()
             let right = ($1.distance*10).rounded()

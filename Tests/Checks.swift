@@ -17,6 +17,10 @@ struct Checks {
             return
         }
         #endif
+        if CommandLine.arguments.dropFirst().first == "--angle-audit" {
+            try await auditAngles(video:CommandLine.arguments.contains("--video"))
+            return
+        }
         if CommandLine.arguments.dropFirst().first == "--benchmark" {
             let args = CommandLine.arguments
             guard (3...4).contains(args.count) else {
@@ -41,7 +45,12 @@ struct Checks {
         phases()
         coordinationChecks()
         possessionChecks()
+        associationChecks()
+        try overheadChecks()
+        try separationChecks()
+        framingChecks()
         recoveryChecks()
+        try angleChecks()
         try evaluation()
         if CommandLine.arguments.contains("--phases-only") { return }
         var pose = Pose(points: [.shoulder: CGPoint(x:0.25,y:0), .elbow: CGPoint(x:0.5,y:0.5), .wrist: CGPoint(x:0.75,y:0)], aspect: 2)

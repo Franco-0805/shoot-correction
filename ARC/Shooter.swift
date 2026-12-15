@@ -332,3 +332,298 @@ struct WristReview {
         return best
     }
 }
+
+extension Shooter {
+    /// A foreground body can hide both hips during the set point. Look for
+    /// one sustained pair of raised arms and follow its observed shoulders.
+    /// This only proposes a subject. Tracking still has to verify a ball.
+    static func raisedSubject(in input: [Sample]) -> [Sample]? {
+        guard let aspect = input.first?.right.aspect else { return nil }
+        func distance(_ a: CGPoint, _ b: CGPoint) -> Double {
+            hypot((a.x-b.x)*aspect,a.y-b.y)
+        }
+        func raised(_ p: BodyCandidate, unit: Double) -> Bool {
+            guard let s = p.midpoint(.shoulder), let l = p.left.points[.wrist],
+                  let r = p.right.points[.wrist] else { return false }
+            return s.y-max(l.y,r.y) > 0.23*unit && distance(l,r) < 0.86*unit &&
+                max(distance(l,s),distance(r,s)) < 1.9*unit
+        }
+        var anchor: (index: Int, body: BodyCandidate, unit: Double)?
+        for (i,f) in input.enumerated() {
+            if let a = anchor, f.seconds-input[a.index].seconds > 0.2 { break }
+            for p in f.people {
+                guard let unit = p.size, let s = p.midpoint(.shoulder), raised(p,unit:unit) else { continue }
+                var count = 0
+                for j in max(0,i-6)...min(input.count-1,i+6) where abs(input[j].seconds-f.seconds) <= 0.2 {
+                    let hits = input[j].people.filter { body in
+                        guard let q = body.midpoint(.shoulder) else { return false }
+                        return distance(s,q) < 0.46*unit && raised(body,unit:unit)
+                    }
+                    if hits.count == 1 { count += 1 }
+                }
+                guard count >= 3 else { continue }
+                if let a = anchor, let q = a.body.midpoint(.shoulder) {
+                    if distance(s,q) > 0.7*max(unit,a.unit) { return nil }
+                } else { anchor = (i,p,unit) }
+            }
+        }
+        guard let a = anchor else { return nil }
+        var result = input
+        for i in result.indices {
+            result[i].left.points.removeAll()
+            result[i].right.points.removeAll()
+            result[i].people = []
+        }
+        func assign(_ p: BodyCandidate, _ i: Int) {
+            result[i].left = p.left
+            result[i].right = p.right
+        }
+        assign(a.body,a.index)
+        for step in [-1,1] {
+            var last = a.index
+            var prev = a.body
+            for i in stride(from: a.index+step, to: step > 0 ? input.count : -1, by: step) {
+                let dt = abs(input[i].seconds-input[last].seconds)
+                guard dt > 0, dt <= 0.135, let s = prev.midpoint(.shoulder) else { break }
+                let options = input[i].people.compactMap { p -> (BodyCandidate,Double)? in
+                    guard let q = p.midpoint(.shoulder),
+                          distance(s,q) < a.unit*(0.23+3.5*dt) else { return nil }
+                    if let size = p.size {
+                        guard (0.59...1.55).contains(size/a.unit) else { return nil }
+                    } else if p.left.points[.shoulder] == nil || p.right.points[.shoulder] == nil ||
+                                p.midpoint(.wrist) == nil { return nil }
+                    var cost = distance(s,q)/a.unit
+                    if let w = p.midpoint(.wrist), let old = prev.midpoint(.wrist) {
+                        cost += 0.3*distance(old,w)/a.unit
+                    }
+                    if let h = p.midpoint(.hip), let hip = prev.midpoint(.hip) {
+                        cost += 0.5*distance(h,hip)/a.unit
+                    }
+                    return (p,cost)
+                }.sorted { $0.1 < $1.1 }
+                guard let (p,cost) = options.first, options.count == 1 || options[1].1-cost > 0.07 else { continue }
+                assign(p,i)
+                prev = p
+                last = i
+            }
+        }
+        return result
+    }
+}
+
+extension Shooter {
+    // When the hips never appear, a short stretch of paired wrists and at
+    // least one shoulder span can still anchor a local search. Never borrow
+    // the foreground player's hips or infer joints across gaps.
+    struct Reach {
+        let frames: [Sample]
+        let center: CGPoint
+        let radius: Double
+        let first: Int
+        let last: Int
+    }
+
+    static func overhead(_ input: [Sample]) -> Reach? {
+        guard let aspect = input.first?.right.aspect else { return nil }
+        func distance(_ a: CGPoint, _ b: CGPoint) -> Double {
+            hypot((a.x-b.x)*aspect,a.y-b.y)
+        }
+        func span(_ p: BodyCandidate) -> Double? {
+            guard let a = p.left.points[.shoulder], let b = p.right.points[.shoulder] else { return nil }
+            return distance(a,b)
+        }
+        var pairs = [(i: Int, body: BodyCandidate, point: CGPoint)]()
+        for (i,f) in input.enumerated() {
+            for p in f.people {
+                guard let l = p.left.points[.wrist], let r = p.right.points[.wrist],
+                      let w = p.midpoint(.wrist), let s = p.midpoint(.shoulder),
+                      s.y-max(l.y,r.y) > 0.025, distance(l,r) < 1.25*(s.y-w.y) else { continue }
+                pairs.append((i,p,w))
+            }
+        }
+        var best = [(i: Int, body: BodyCandidate, point: CGPoint)]()
+        for a in pairs {
+            guard let width = span(a.body), (0.038...0.26).contains(width) else { continue }
+            let group = pairs.filter { b in
+                abs(input[b.i].seconds-input[a.i].seconds) <= 0.21 &&
+                    distance(a.point,b.point) < width &&
+                    (span(b.body).map { (0.6...1.55).contains($0/width) } ?? true)
+            }
+            guard group.count >= 3 else { continue }
+            guard Set(group.map(\.i)).count == group.count else { return nil }
+            if !best.isEmpty && !group.contains(where: { b in
+                best.contains { $0.i == b.i && distance($0.point,b.point) < 0.35*width }
+            }) && distance(a.point,best[best.count/2].point) > 1.5*width { return nil }
+            if group.count > best.count { best = group }
+        }
+        guard let start = best.first, let end = best.last else { return nil }
+        let widths = best.compactMap { span($0.body) }.sorted()
+        let width = widths[widths.count/2]
+        let center = best[best.count/2].point
+        let radius = width * 0.42
+        var result = input
+        for i in input.indices {
+            result[i].people = []
+            result[i].left.points.removeAll()
+            result[i].right.points.removeAll()
+            guard input[i].seconds >= input[start.i].seconds-0.20,
+                  input[i].seconds <= input[end.i].seconds+0.15 else { continue }
+            let matches = input[i].people.filter { p in
+                guard let w = p.midpoint(.wrist), let s = p.midpoint(.shoulder) else { return false }
+                return distance(w,center) < width*1.65 && abs(s.x-center.x)*aspect < width &&
+                    s.y > w.y && s.y-w.y < width*3.2
+            }
+            guard matches.count == 1, let person = matches.first else { continue }
+            result[i].left = person.left
+            result[i].right = person.right
+        }
+        return Reach(frames:result,center:center,radius:radius,first:start.i,last:end.i)
+    }
+
+    /// In a crowd the shooter may disappear between the dip and the raised
+    /// hands. Require a sustained two-hand hold aligned with that reach and
+    /// visible upward motion at the hold. Do not splice bodies or ball paths.
+    static func occludedLift(in input: [Sample], reach: Reach, release: Int) -> Int? {
+        guard input.indices.contains(release), reach.frames.count == input.count,
+              let high = BodyCandidate(left:reach.frames[release].left,
+                                       right:reach.frames[release].right).midpoint(.shoulder),
+              reach.radius > 0 else { return nil }
+        let r = reach.radius, aspect = input[release].right.aspect
+        struct Hold {
+            let i: Int
+            let shoulder: CGPoint
+            let wrist: CGPoint
+        }
+        func risingWrist(from previous: BodyCandidate, to person: BodyCandidate,
+                         near hold: Hold, shoulderRise: Double) -> Bool {
+            let rises = [(previous.left,person.left),(previous.right,person.right)].compactMap { a,b -> Double? in
+                guard let p = a.points[.wrist], let q = b.points[.wrist],
+                      abs(p.x-hold.wrist.x)*aspect < 2*r, abs(p.y-hold.wrist.y) < r,
+                      abs(q.x-p.x)*aspect < r else { return nil }
+                return p.y-q.y
+            }
+            return rises.contains { $0 > max(0.18*r,shoulderRise+0.10*r) } &&
+                rises.allSatisfy { $0 >= -0.25*r }
+        }
+        var run = [Hold]()
+        var candidates = [Int]()
+        for i in 0..<release {
+            let dt = input[release].seconds-input[i].seconds
+            guard (0.24...0.85).contains(dt) else { continue }
+            let aligned = input[i].people.filter { p in
+                guard let a = p.left.points[.shoulder], let b = p.right.points[.shoulder],
+                      let s = p.midpoint(.shoulder) else { return false }
+                return abs(s.x-high.x)*aspect < 1.6*r && abs(s.y-high.y) < 7*r &&
+                    (1.7...3.3).contains(abs(a.x-b.x)*aspect/r) && abs(a.y-b.y) < r
+            }
+            if let last = run.last, input[i].seconds-input[last.i].seconds > 0.12 { run.removeAll() }
+            if aligned.count > 1 { return nil }
+            guard let person = aligned.first, let s = person.midpoint(.shoulder) else { continue }
+            if let last = run.last, abs(last.shoulder.x-s.x)*aspect > r || abs(last.shoulder.y-s.y) > r {
+                run.removeAll()
+            }
+            if run.count >= 4, let first = run.first, let last = run.last,
+               input[last.i].seconds-input[first.i].seconds >= 0.095,
+               last.wrist.y-first.wrist.y > 0.70*r,
+               run.allSatisfy({ $0.wrist.y <= last.wrist.y + 0.25*r }),
+               i > 0, input[i].seconds-input[i-1].seconds > 0,
+               input[i].seconds-input[i-1].seconds <= 0.06 {
+                let prior = input[i-1].people.filter { p in
+                    guard let prev = p.midpoint(.shoulder) else { return false }
+                    return abs(prev.x-s.x)*aspect < r && abs(prev.y-s.y) < r
+                }
+                if prior.count == 1, let p = prior.first, let prev = p.midpoint(.shoulder),
+                   risingWrist(from:p,to:person,near:last,shoulderRise:prev.y-s.y),
+                   let old = Basketball(input[i-1].jpeg), let now = Basketball(input[i].jpeg) {
+                    let center = CGPoint(x:last.wrist.x, y:last.wrist.y+0.75*r+prev.y-last.shoulder.y)
+                    if old.risingPatch(near:center,radius:r,next:now,shoulderRise:prev.y-s.y) {
+                        candidates.append(i)
+                    }
+                }
+            }
+            guard let a = person.left.points[.wrist], let b = person.right.points[.wrist],
+                  let w = person.midpoint(.wrist), abs(w.x-s.x)*aspect < r,
+                  (2...5).contains((w.y-s.y)/r), abs(a.y-b.y) < r,
+                  (0.9...3.2).contains(abs(a.x-b.x)*aspect/r) else { continue }
+            run.append(Hold(i:i,shoulder:s,wrist:w))
+        }
+        guard let start = candidates.first, let end = candidates.last,
+              input[end].seconds-input[start].seconds < 0.12 else { return nil }
+        return start
+    }
+}
+
+extension Shooter {
+    /// A short, occluded track can start at the set point. Look back from
+    /// the same raised hands for a two-handed hold below the shoulders.
+    /// Never assign these earlier joints to the player's body measurements.
+    static func earlierLift(in input: [Sample], selected: [Sample], tracking: Tracking) -> Int? {
+        guard tracking.assisted.isSuperset(of: [.lift,.release]),
+              let lift = tracking.suggestions[.lift], let release = tracking.suggestions[.release],
+              input.count == selected.count, input.indices.contains(lift), input.indices.contains(release),
+              lift < release, input[release].seconds-input[lift].seconds < 0.40,
+              let ball = tracking.path[release], ball.radius > 0 else { return nil }
+        let r = ball.radius, aspect = input[release].right.aspect
+        func body(_ i: Int) -> BodyCandidate {
+            BodyCandidate(left:selected[i].left,right:selected[i].right)
+        }
+        guard let shoulder = body(release).midpoint(.shoulder),
+              let raised = body(release).midpoint(.wrist), shoulder.y-raised.y > 2*r,
+              abs(raised.x-ball.center.x)*aspect < 2*r,
+              let initial = body(lift).midpoint(.shoulder),
+              let start = tracking.path[lift], start.center.y < initial.y+0.5*r else { return nil }
+
+        struct Hold {
+            let index: Int
+            let center: CGPoint
+            let shoulder: CGPoint
+            let seenBall: Bool
+        }
+        func seenBall(_ i: Int, near w: CGPoint) -> Bool {
+            input[i].candidates.contains {
+                $0.source != .patch && (0.55...1.6).contains($0.radius/r) &&
+                $0.distance(to:w,aspect:aspect) < 1.4*r
+            }
+        }
+        var holds = [Hold]()
+        for i in 0..<lift {
+            let dt = input[release].seconds-input[i].seconds
+            guard dt <= 0.85 else { continue }
+            let pairs = input[i].people.compactMap { p -> Hold? in
+                guard let s = p.midpoint(.shoulder), let w = p.midpoint(.wrist),
+                      let a = p.left.points[.wrist], let b = p.right.points[.wrist],
+                      abs(s.x-shoulder.x)*aspect < 1.8*r, abs(w.x-s.x)*aspect < 1.5*r,
+                      abs(s.y-shoulder.y) < 6*r, w.y-s.y > 1.25*r, w.y-s.y < 5*r,
+                      abs(w.x-raised.x)*aspect < 2.2*r, abs(a.y-b.y) < r,
+                      (0.85...3.7).contains(abs(a.x-b.x)*aspect/r) else { return nil }
+                return Hold(index:i,center:w,shoulder:s,seenBall:seenBall(i,near:w))
+            }
+            if pairs.count > 1 { return nil }
+            if let one = pairs.first { holds.append(one) }
+        }
+        guard holds.count >= 3 else { return nil }
+        for j in holds.indices.dropLast().reversed() {
+            let low = holds[j], t = input[low.index].seconds
+            guard input[lift].seconds-t > 0.10, input[lift].seconds-t < 0.36,
+                  low.center.y-start.center.y > 3*r,
+                  abs(low.center.x-start.center.x)*aspect < 2*r else { continue }
+            let before = holds[...j].filter { t-input[$0.index].seconds <= 0.12 }
+            let after = holds[(j+1)...].filter { input[$0.index].seconds-t <= 0.105 }
+            let priorBall = low.index > 0 && low.seenBall && t-input[low.index-1].seconds <= 0.075 &&
+                seenBall(low.index-1,near:low.center)
+            guard before.count >= 2 || priorBall, let next = after.first, let last = after.last,
+                  before.allSatisfy({ $0.center.y <= low.center.y+0.25*r }),
+                  low.center.y-next.center.y > 0.15*r, low.center.y-last.center.y > 0.48*r,
+                  low.center.y-last.center.y > low.shoulder.y-last.shoulder.y+0.30*r else { continue }
+            let group = before + after
+            guard group.filter(\.seenBall).count >= 2 || group.count >= 5,
+                  zip(group,group.dropFirst()).allSatisfy({ a,b in
+                      let dt = input[b.index].seconds-input[a.index].seconds
+                      return dt > 0 && dt <= 0.085 && abs(a.center.x-b.center.x)*aspect < 1.2*r &&
+                          abs(a.shoulder.x-b.shoulder.x)*aspect < r
+                  }) else { continue }
+            return next.index
+        }
+        return nil
+    }
+}

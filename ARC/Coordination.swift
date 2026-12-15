@@ -33,7 +33,7 @@ struct Coordination: Codable {
     func peak(_ channel: MotionChannel) -> MotionPeak? { peaks.first { $0.channel == channel } }
 
     init?(_ clip: Clip, hand: Hand, view: Viewpoint) {
-        guard view != .hands, let low = clip.marks[.dip], let end = clip.marks[.release],
+        guard clip.isShot, !clip.uncertainShooter, view != .hands, let low = clip.marks[.dip], let end = clip.marks[.release],
               end-low >= 6 else { return nil }
         let frames = Array(clip.frames[low...end])
         let times = frames.map { ($0.seconds-frames[0].seconds)*1000 }

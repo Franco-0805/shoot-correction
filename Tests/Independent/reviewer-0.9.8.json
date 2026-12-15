@@ -1,0 +1,23 @@
+{
+  "batch": "arc-098-0887ecddcba5cd59303fc4c40a64c70c8bbc4e8bb3e5bd67ddc667cf204ec43d",
+  "fps": 30,
+  "complete": true,
+  "labels": {
+    "red-a": {
+      "Ball lift": 19,
+      "Release": 33
+    },
+    "red-b": {
+      "Ball lift": 18,
+      "Release": 31
+    },
+    "red-c": {
+      "Ball lift": 18,
+      "Release": 32
+    },
+    "red-d": {
+      "Ball lift": "unclear",
+      "Release": 36
+    }
+  }
+}

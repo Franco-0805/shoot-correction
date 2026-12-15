@@ -1,0 +1,546 @@
+{
+  "before": [
+    {
+      "assisted": [
+        "Ball lift",
+        "Release"
+      ],
+      "file": "red-a.mp4",
+      "frames": 57,
+      "modelFrames": 57,
+      "poseFrames": 28,
+      "timesMS": {
+        "Ball lift": 933.3333333333334,
+        "Follow-through": 1133.3333333333333,
+        "Release": 1100
+      }
+    },
+    {
+      "assisted": [
+        "Ball lift",
+        "Release"
+      ],
+      "file": "red-b.mp4",
+      "frames": 56,
+      "modelFrames": 56,
+      "poseFrames": 33,
+      "timesMS": {
+        "Arm extension": 1000,
+        "Ball lift": 600,
+        "Dip starts": 433.33333333333337,
+        "Leg drive": 733.3333333333333,
+        "Low point": 666.6666666666666,
+        "Release": 1100,
+        "Set point": 966.6666666666666,
+        "Takeoff": 800
+      }
+    },
+    {
+      "assisted": [
+        "Release"
+      ],
+      "file": "red-c.mp4",
+      "frames": 57,
+      "modelFrames": 57,
+      "poseFrames": 15,
+      "timesMS": {
+        "Release": 1066.6666666666667
+      }
+    },
+    {
+      "assisted": [
+        "Release"
+      ],
+      "file": "red-d.mp4",
+      "frames": 62,
+      "modelFrames": 62,
+      "poseFrames": 15,
+      "timesMS": {
+        "Release": 1200
+      }
+    },
+    {
+      "assisted": [],
+      "file": "walk.mp4",
+      "frames": 60,
+      "modelFrames": 60,
+      "poseFrames": 60,
+      "timesMS": {}
+    },
+    {
+      "assisted": [],
+      "file": "run.mp4",
+      "frames": 45,
+      "modelFrames": 45,
+      "poseFrames": 0,
+      "timesMS": {}
+    },
+    {
+      "assisted": [
+        "Ball lift",
+        "Release"
+      ],
+      "file": "red-a-wide.mp4",
+      "frames": 57,
+      "modelFrames": 57,
+      "poseFrames": 53,
+      "timesMS": {
+        "Arm extension": 1000,
+        "Ball lift": 633.3333333333333,
+        "Dip starts": 500,
+        "Follow-through": 1133.3333333333333,
+        "Jump apex": 1100,
+        "Landing": 1266.6666666666665,
+        "Leg drive": 766.6666666666667,
+        "Low point": 733.3333333333333,
+        "Release": 1100,
+        "Set point": 966.6666666666666,
+        "Takeoff": 966.6666666666666
+      }
+    },
+    {
+      "assisted": [
+        "Ball lift",
+        "Release"
+      ],
+      "file": "red-a-mirror.mp4",
+      "frames": 57,
+      "modelFrames": 57,
+      "poseFrames": 52,
+      "timesMS": {
+        "Arm extension": 1066.6666666666667,
+        "Ball lift": 666.6666666666666,
+        "Dip starts": 466.6666666666667,
+        "Follow-through": 1166.6666666666667,
+        "Jump apex": 1133.3333333333333,
+        "Landing": 1266.6666666666665,
+        "Leg drive": 733.3333333333333,
+        "Low point": 666.6666666666666,
+        "Release": 1133.3333333333333,
+        "Set point": 1033.3333333333335,
+        "Takeoff": 966.6666666666666
+      }
+    },
+    {
+      "assisted": [
+        "Ball lift",
+        "Release"
+      ],
+      "file": "red-a-off.mp4",
+      "frames": 57,
+      "modelFrames": 57,
+      "poseFrames": 50,
+      "timesMS": {
+        "Arm extension": 966.6666666666666,
+        "Ball lift": 633.3333333333333,
+        "Follow-through": 1133.3333333333333,
+        "Landing": 1300,
+        "Release": 1100,
+        "Set point": 933.3333333333334,
+        "Takeoff": 1033.3333333333335
+      }
+    },
+    {
+      "assisted": [
+        "Ball lift",
+        "Release"
+      ],
+      "file": "red-b-wide.mp4",
+      "frames": 56,
+      "modelFrames": 56,
+      "poseFrames": 35,
+      "timesMS": {
+        "Arm extension": 966.6666666666666,
+        "Ball lift": 833.3333333333334,
+        "Dip starts": 400,
+        "Follow-through": 1133.3333333333333,
+        "Leg drive": 700,
+        "Low point": 666.6666666666666,
+        "Release": 1100,
+        "Set point": 933.3333333333334,
+        "Takeoff": 900
+      }
+    },
+    {
+      "assisted": [
+        "Ball lift",
+        "Release"
+      ],
+      "file": "red-b-mirror.mp4",
+      "frames": 56,
+      "modelFrames": 56,
+      "poseFrames": 32,
+      "timesMS": {
+        "Ball lift": 800,
+        "Dip starts": 333.3333333333333,
+        "Leg drive": 733.3333333333333,
+        "Low point": 666.6666666666666,
+        "Release": 1100
+      }
+    },
+    {
+      "assisted": [
+        "Ball lift",
+        "Release"
+      ],
+      "file": "red-b-off.mp4",
+      "frames": 56,
+      "modelFrames": 56,
+      "poseFrames": 36,
+      "timesMS": {
+        "Arm extension": 1000,
+        "Ball lift": 600,
+        "Dip starts": 433.33333333333337,
+        "Follow-through": 1133.3333333333333,
+        "Leg drive": 800,
+        "Low point": 766.6666666666667,
+        "Release": 1100,
+        "Set point": 966.6666666666666
+      }
+    },
+    {
+      "assisted": [
+        "Release"
+      ],
+      "file": "red-c-wide.mp4",
+      "frames": 57,
+      "modelFrames": 57,
+      "poseFrames": 10,
+      "timesMS": {
+        "Release": 1133.3333333333333
+      }
+    },
+    {
+      "assisted": [
+        "Release"
+      ],
+      "file": "red-c-mirror.mp4",
+      "frames": 57,
+      "modelFrames": 57,
+      "poseFrames": 12,
+      "timesMS": {
+        "Release": 1066.6666666666667
+      }
+    },
+    {
+      "assisted": [
+        "Release"
+      ],
+      "file": "red-c-off.mp4",
+      "frames": 57,
+      "modelFrames": 57,
+      "poseFrames": 12,
+      "timesMS": {
+        "Release": 1066.6666666666667
+      }
+    },
+    {
+      "assisted": [],
+      "file": "red-d-wide.mp4",
+      "frames": 62,
+      "modelFrames": 62,
+      "poseFrames": 58,
+      "timesMS": {}
+    },
+    {
+      "assisted": [
+        "Release"
+      ],
+      "file": "red-d-mirror.mp4",
+      "frames": 62,
+      "modelFrames": 62,
+      "poseFrames": 15,
+      "timesMS": {
+        "Release": 1233.3333333333335
+      }
+    },
+    {
+      "assisted": [
+        "Release"
+      ],
+      "file": "red-d-off.mp4",
+      "frames": 62,
+      "modelFrames": 62,
+      "poseFrames": 15,
+      "timesMS": {
+        "Release": 1233.3333333333335
+      }
+    }
+  ],
+  "after": [
+    {
+      "assisted": [
+        "Ball lift",
+        "Release"
+      ],
+      "file": "red-a.mp4",
+      "frames": 57,
+      "modelFrames": 57,
+      "poseFrames": 28,
+      "timesMS": {
+        "Arm extension": 966.6666666666666,
+        "Ball lift": 666.6666666666666,
+        "Follow-through": 1133.3333333333333,
+        "Release": 1100,
+        "Set point": 933.3333333333334
+      }
+    },
+    {
+      "assisted": [
+        "Ball lift",
+        "Release"
+      ],
+      "file": "red-b.mp4",
+      "frames": 56,
+      "modelFrames": 56,
+      "poseFrames": 33,
+      "timesMS": {
+        "Arm extension": 1000,
+        "Ball lift": 600,
+        "Dip starts": 433.33333333333337,
+        "Leg drive": 733.3333333333333,
+        "Low point": 666.6666666666666,
+        "Release": 1100,
+        "Set point": 966.6666666666666,
+        "Takeoff": 800
+      }
+    },
+    {
+      "assisted": [
+        "Release"
+      ],
+      "file": "red-c.mp4",
+      "frames": 57,
+      "modelFrames": 57,
+      "poseFrames": 15,
+      "timesMS": {
+        "Release": 1066.6666666666667
+      }
+    },
+    {
+      "assisted": [
+        "Release"
+      ],
+      "file": "red-d.mp4",
+      "frames": 62,
+      "modelFrames": 62,
+      "poseFrames": 15,
+      "timesMS": {
+        "Release": 1200
+      }
+    },
+    {
+      "assisted": [],
+      "file": "walk.mp4",
+      "frames": 60,
+      "modelFrames": 60,
+      "poseFrames": 60,
+      "timesMS": {}
+    },
+    {
+      "assisted": [],
+      "file": "run.mp4",
+      "frames": 45,
+      "modelFrames": 45,
+      "poseFrames": 0,
+      "timesMS": {}
+    },
+    {
+      "assisted": [
+        "Ball lift",
+        "Release"
+      ],
+      "file": "red-a-wide.mp4",
+      "frames": 57,
+      "modelFrames": 57,
+      "poseFrames": 53,
+      "timesMS": {
+        "Arm extension": 1000,
+        "Ball lift": 633.3333333333333,
+        "Dip starts": 500,
+        "Follow-through": 1133.3333333333333,
+        "Jump apex": 1100,
+        "Landing": 1266.6666666666665,
+        "Leg drive": 766.6666666666667,
+        "Low point": 733.3333333333333,
+        "Release": 1100,
+        "Set point": 966.6666666666666,
+        "Takeoff": 966.6666666666666
+      }
+    },
+    {
+      "assisted": [
+        "Ball lift",
+        "Release"
+      ],
+      "file": "red-a-mirror.mp4",
+      "frames": 57,
+      "modelFrames": 57,
+      "poseFrames": 52,
+      "timesMS": {
+        "Arm extension": 1066.6666666666667,
+        "Ball lift": 666.6666666666666,
+        "Dip starts": 466.6666666666667,
+        "Follow-through": 1166.6666666666667,
+        "Jump apex": 1133.3333333333333,
+        "Landing": 1266.6666666666665,
+        "Leg drive": 733.3333333333333,
+        "Low point": 666.6666666666666,
+        "Release": 1133.3333333333333,
+        "Set point": 1033.3333333333335,
+        "Takeoff": 966.6666666666666
+      }
+    },
+    {
+      "assisted": [
+        "Ball lift",
+        "Release"
+      ],
+      "file": "red-a-off.mp4",
+      "frames": 57,
+      "modelFrames": 57,
+      "poseFrames": 50,
+      "timesMS": {
+        "Arm extension": 966.6666666666666,
+        "Ball lift": 633.3333333333333,
+        "Follow-through": 1133.3333333333333,
+        "Landing": 1300,
+        "Release": 1100,
+        "Set point": 933.3333333333334,
+        "Takeoff": 1033.3333333333335
+      }
+    },
+    {
+      "assisted": [
+        "Ball lift",
+        "Release"
+      ],
+      "file": "red-b-wide.mp4",
+      "frames": 56,
+      "modelFrames": 56,
+      "poseFrames": 35,
+      "timesMS": {
+        "Arm extension": 966.6666666666666,
+        "Ball lift": 600,
+        "Dip starts": 400,
+        "Follow-through": 1133.3333333333333,
+        "Leg drive": 700,
+        "Low point": 666.6666666666666,
+        "Release": 1100,
+        "Set point": 933.3333333333334,
+        "Takeoff": 900
+      }
+    },
+    {
+      "assisted": [
+        "Ball lift",
+        "Release"
+      ],
+      "file": "red-b-mirror.mp4",
+      "frames": 56,
+      "modelFrames": 56,
+      "poseFrames": 32,
+      "timesMS": {
+        "Arm extension": 800,
+        "Ball lift": 600,
+        "Dip starts": 333.3333333333333,
+        "Leg drive": 733.3333333333333,
+        "Low point": 666.6666666666666,
+        "Release": 1100,
+        "Set point": 766.6666666666667
+      }
+    },
+    {
+      "assisted": [
+        "Ball lift",
+        "Release"
+      ],
+      "file": "red-b-off.mp4",
+      "frames": 56,
+      "modelFrames": 56,
+      "poseFrames": 36,
+      "timesMS": {
+        "Arm extension": 1000,
+        "Ball lift": 600,
+        "Dip starts": 433.33333333333337,
+        "Follow-through": 1133.3333333333333,
+        "Leg drive": 800,
+        "Low point": 766.6666666666667,
+        "Release": 1100,
+        "Set point": 966.6666666666666
+      }
+    },
+    {
+      "assisted": [
+        "Release"
+      ],
+      "file": "red-c-wide.mp4",
+      "frames": 57,
+      "modelFrames": 57,
+      "poseFrames": 10,
+      "timesMS": {
+        "Release": 1133.3333333333333
+      }
+    },
+    {
+      "assisted": [
+        "Release"
+      ],
+      "file": "red-c-mirror.mp4",
+      "frames": 57,
+      "modelFrames": 57,
+      "poseFrames": 12,
+      "timesMS": {
+        "Release": 1066.6666666666667
+      }
+    },
+    {
+      "assisted": [
+        "Release"
+      ],
+      "file": "red-c-off.mp4",
+      "frames": 57,
+      "modelFrames": 57,
+      "poseFrames": 12,
+      "timesMS": {
+        "Release": 1066.6666666666667
+      }
+    },
+    {
+      "assisted": [
+        "Release"
+      ],
+      "file": "red-d-wide.mp4",
+      "frames": 62,
+      "modelFrames": 62,
+      "poseFrames": 14,
+      "timesMS": {
+        "Release": 1233.3333333333335
+      }
+    },
+    {
+      "assisted": [
+        "Release"
+      ],
+      "file": "red-d-mirror.mp4",
+      "frames": 62,
+      "modelFrames": 62,
+      "poseFrames": 15,
+      "timesMS": {
+        "Release": 1233.3333333333335
+      }
+    },
+    {
+      "assisted": [
+        "Release"
+      ],
+      "file": "red-d-off.mp4",
+      "frames": 62,
+      "modelFrames": 62,
+      "poseFrames": 15,
+      "timesMS": {
+        "Release": 1233.3333333333335
+      }
+    }
+  ]
+}

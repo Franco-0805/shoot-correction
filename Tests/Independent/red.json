@@ -1,0 +1,106 @@
+{
+  "fps": 30,
+  "toleranceFrames": 2,
+  "sources": {
+    "fr1": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/a6/Ain_Star_Game_2019_-_ASVEL_-_%C3%89lan_sportif_chalonnais_-_1.webm",
+      "sha256": "3fdc6c5a92f7c6b9150cfa5771f08f03761cf641e20001380e1b268adfcb419c"
+    },
+    "ev1": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/2/22/EVD-baloncesto-001.ogv",
+      "sha256": "ff95cfb346b6acacbb64913664dec1a1e7fba8a0877ac6c5dff3b437f5720d8f"
+    },
+    "ev2": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/b/b7/EVD-baloncesto-002.ogv",
+      "sha256": "31a44af3ef9c6e555d5b8584cb70f90d5641690296af7a33c42a5035e8b4c354"
+    }
+  },
+  "cases": [
+    {
+      "id": "red-a",
+      "source": "fr1",
+      "start": 46,
+      "end": 103,
+      "crop": "410:680:860:146",
+      "category": "Warm-up",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {
+        "Release": 34
+      },
+      "absent": []
+    },
+    {
+      "id": "red-b",
+      "source": "fr1",
+      "start": 130,
+      "end": 186,
+      "crop": "420:690:718:106",
+      "category": "Warm-up",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {
+        "Release": 33
+      },
+      "absent": []
+    },
+    {
+      "id": "red-c",
+      "source": "fr1",
+      "start": 274,
+      "end": 331,
+      "crop": "430:730:782:58",
+      "category": "Warm-up",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {
+        "Release": 33
+      },
+      "absent": []
+    },
+    {
+      "id": "red-d",
+      "source": "fr1",
+      "start": 345,
+      "end": 407,
+      "crop": "470:750:468:60",
+      "category": "Warm-up",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {
+        "Release": 37
+      },
+      "absent": []
+    },
+    {
+      "id": "walk",
+      "source": "ev1",
+      "start": 1152,
+      "end": 1212,
+      "crop": "240:176:40:16",
+      "category": "No shot",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {},
+      "absent": [
+        "Ball lift",
+        "Release"
+      ]
+    },
+    {
+      "id": "run",
+      "source": "ev2",
+      "start": 360,
+      "end": 405,
+      "crop": "140:184:90:16",
+      "category": "No shot",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {},
+      "absent": [
+        "Ball lift",
+        "Release"
+      ]
+    }
+  ]
+}

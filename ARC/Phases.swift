@@ -639,3 +639,146 @@ extension PhaseDetector {
         return nil
     }
 }
+
+extension PhaseDetector {
+    /// Require continued separation from the same elevated wrist and at
+    /// least one independent ball detection around the launch.
+    func separation(near top: Int, scale: Double) -> Int? {
+        let indices = path.keys.sorted()
+        for side in [hand,hand == .right ? Hand.left : .right] {
+            func gap(_ i: Int) -> Double? {
+                let p = frames[i].pose(side)
+                guard let s = p.points[.shoulder], let w = p.points[.wrist],
+                      s.y-w.y > 0.22*scale, let ball = path[i] else { return nil }
+                return ball.distance(to:w,aspect:p.aspect)/scale
+            }
+            let seen = indices.filter { gap($0) != nil && abs(time($0)-time(top)) <= 0.24 }
+            // Sample the change over time. At 60 fps adjacent frames
+            // may differ by much less than the minimum separation.
+            for b in seen {
+                guard let apart = gap(b), apart > 0.51,
+                      let a = seen.last(where: { i in
+                          guard i < b, time(b)-time(i) <= 0.115, let close = gap(i) else { return false }
+                          return close < 0.49 && apart-close > 0.13
+                      }), let w = frames[b].pose(side).points[.wrist],
+                      let held = path[a], let ball = path[b], w.y-ball.center.y > 0.38*scale,
+                      held.center.y-ball.center.y > 0.12*scale,
+                      seen.contains(where:{ $0 < a && time(a)-time($0) < 0.15 && (gap($0) ?? 1) < 0.45 }),
+                      let c = seen.first(where: { $0 > b && (gap($0) ?? 0) > apart+0.10 }),
+                      time(c)-time(b) <= 0.115, let next = path[c],
+                      ball.center.y-next.center.y > 0.12*scale,
+                      indices.contains(where:{ $0 >= a && time($0)-time(c) <= 0.135 && path[$0]?.source != .patch })
+                else { continue }
+                // The flight search only links rising detections. A pump
+                // fake can return to either hand outside that path.
+                let returns = window(b,0,0.15).contains { i in
+                    guard i > b else { return false }
+                    return [frames[i].left,frames[i].right].contains { p in
+                        guard let wrist = p.points[.wrist] else { return false }
+                        return frames[i].candidates.contains { hit in
+                            hit.source != .patch && (0.65...1.5).contains(hit.radius/held.radius) &&
+                                hit.distance(to:wrist,aspect:p.aspect) < 1.45*hit.radius
+                        }
+                    }
+                }
+                if !returns { return b }
+            }
+        }
+        return nil
+    }
+
+    func associatedLift(before top: Int, scale: Double) -> Int? {
+        func wrist(_ i: Int) -> CGPoint? {
+            BodyCandidate(left:frames[i].left,right:frames[i].right).midpoint(.wrist)
+        }
+        let lead = window(top,0.85,0).filter { wrist($0) != nil }
+        guard let high = wrist(top), let ball = path[top] else { return nil }
+        // Use the end of the last stable hold, before either hand
+        // accelerates upward. Ignore pauses higher up at the set point.
+        let lows = lead.filter { i in
+            guard let w = wrist(i), let s = pose(i).points[.shoulder] else { return false }
+            return w.y-s.y > 0.23*scale && w.y-high.y > 0.68*scale
+        }
+        for a in lows.reversed() {
+            let history = lead.filter { $0 < a && time(a)-time($0) <= 0.17 }.compactMap { wrist($0)?.y }
+            guard let low = wrist(a), history.count >= 2,
+                  low.y >= history.sorted()[history.count/2]-0.01*scale else { continue }
+            let after = lead.filter { $0 > a && time($0)-time(a) <= 0.25 }
+            let visible = after.compactMap { path[$0] }
+            guard after.count >= 3, let end = after.last, let raised = wrist(end),
+                  low.y-raised.y > 0.23*scale, visible.count >= 2,
+                  let base = visible.first, base.center.y-ball.center.y > 0.55*scale,
+                  base.center.y-(visible.last?.center.y ?? 1) > 0.16*scale else { continue }
+            return a
+        }
+        return nil
+    }
+}
+
+extension PhaseDetector {
+    // This branch has only a short upper-body track. A moving patch alone
+    // cannot identify a release. Require approach, separation from one
+    // observed wrist and a sustained, compact flight away from both hands.
+    func overheadRelease() -> Int? {
+        let indices = path.keys.sorted()
+        guard indices.count >= 7 else { return nil }
+        for b in indices {
+            guard let ball = path[b] else { continue }
+            let r = ball.radius
+            let before = indices.filter { $0 < b && time(b)-time($0) <= 0.18 }
+            let after = indices.filter { $0 > b && time($0)-time(b) <= 0.17 }
+            guard before.count >= 3, after.count >= 2,
+                  let low = before.first.flatMap({ path[$0] }),
+                  let high = after.last.flatMap({ path[$0] }),
+                  low.center.y-ball.center.y > 1.8*r,
+                  ball.center.y-high.center.y > 2.0*r else { continue }
+            let run = before + [b] + after
+            guard zip(run,run.dropFirst()).allSatisfy({ a,c in
+                guard let p = path[a], let q = path[c] else { return false }
+                let dt = time(c)-time(a)
+                return dt > 0 && dt < 0.085 && p.center.y-q.center.y >= -0.5*r &&
+                    abs(p.center.x-q.center.x)*pose(b).aspect < (0.65+20*dt)*r
+            }), run.filter({ (path[$0]?.quality ?? 0) > 1 }).count >= 6 else { continue }
+            for side in Hand.allCases {
+                let current = frames[b].pose(side)
+                guard let w = current.points[.wrist], let s = current.points[.shoulder],
+                      s.y-w.y > 1.6*r, w.y-ball.center.y > 2.45*r,
+                      abs(w.x-ball.center.x)*current.aspect < 2.2*r,
+                      before.contains(where: { a in
+                          guard time(b)-time(a) <= 0.105, let held = path[a],
+                                let wrist = frames[a].pose(side).points[.wrist] else { return false }
+                          return held.distance(to:wrist,aspect:current.aspect) <= 2.8*r &&
+                              held.center.y-ball.center.y > r && abs(wrist.x-w.x)*current.aspect < 1.8*r
+                      }), after.contains(where: { c in
+                          guard let next = path[c], let wrist = frames[c].pose(side).points[.wrist] else { return false }
+                          return wrist.y-next.center.y > w.y-ball.center.y+r &&
+                              abs(wrist.x-w.x)*current.aspect < 2.2*r
+                      }) else { continue }
+                // The guide hand can separate early. A ball still within
+                // reach of the other wrist is not a confirmed departure.
+                let returns = window(b,0,0.18).contains { i in
+                    [frames[i].left,frames[i].right].contains { p in
+                        guard let wrist = p.points[.wrist] else { return false }
+                        if let hit = path[i], hit.distance(to:wrist,aspect:p.aspect) < 2.5*r { return true }
+                        return frames[i].candidates.contains { hit in
+                            guard hit.source == .model || hit.source == .both,
+                                  hit.distance(to:wrist,aspect:p.aspect) < 1.8*hit.radius else { return false }
+                            // A small box around a curled hand is not a return
+                            // when the model separately sees the flying ball.
+                            if let flying = path[i], flying.center.y < ball.center.y-r,
+                               frames[i].candidates.contains(where: { other in
+                                   (other.source == .model || other.source == .both) &&
+                                   other.radius > 1.8*hit.radius && (0.75...1.5).contains(other.radius/r) &&
+                                   other.distance(to:flying.center,aspect:p.aspect) < 0.65*r &&
+                                   other.distance(to:wrist,aspect:p.aspect) > 3*other.radius
+                               }) { return false }
+                            return true
+                        }
+                    }
+                }
+                if !returns { return b }
+            }
+        }
+        return nil
+    }
+}

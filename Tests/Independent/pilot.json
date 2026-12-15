@@ -1,0 +1,510 @@
+{
+  "fps": 30,
+  "toleranceFrames": 2,
+  "commit": "8ad2d38189e03aa62d65e72a088f0e53fdd8ebe5",
+  "sources": {
+    "amb": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/4/48/Ambassador_Nicholas_Burns_plays_basketball_with_Chinese_students_in_Zhijiang_Dong_Autonomous_County.webm",
+      "sha256": "e2ffca2d0dac0f8d974fe005292b5e31ffebc0949288e3b7231039fccaeebe92"
+    },
+    "val": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/5/5b/Escalfament_VBC.ogv",
+      "sha256": "34c791a96ece2a59e578ee1fed3374e28a7c47a6e7fcd742eb3d6d78192d8952"
+    },
+    "cg": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/b/b3/Cambio_giro_invertido_con_audio.ogv",
+      "sha256": "d43de2ea5cb0b90263ce93a3ab38079fd5c614bf6d931ddfae388f808fada641"
+    }
+  },
+  "cases": [
+    {
+      "id": "outdoor",
+      "source": "amb",
+      "start": 80,
+      "end": 150,
+      "crop": "480:720:82:0",
+      "category": "Outdoor",
+      "view": "Right",
+      "hand": "Right",
+      "frames": {
+        "Ball lift": 24,
+        "Takeoff": 39,
+        "Release": 41
+      },
+      "absent": []
+    },
+    {
+      "id": "warm-1",
+      "source": "val",
+      "start": 80,
+      "end": 148,
+      "crop": "220:400:288:300",
+      "category": "Warm-up",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {
+        "Ball lift": 28
+      },
+      "absent": []
+    },
+    {
+      "id": "warm-2",
+      "source": "val",
+      "start": 234,
+      "end": 290,
+      "crop": "220:400:490:300",
+      "category": "Warm-up",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {
+        "Release": 34
+      },
+      "absent": []
+    },
+    {
+      "id": "warm-3",
+      "source": "val",
+      "start": 344,
+      "end": 406,
+      "crop": "220:400:426:300",
+      "category": "Warm-up",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {
+        "Release": 38
+      },
+      "absent": []
+    },
+    {
+      "id": "warm-4",
+      "source": "val",
+      "start": 422,
+      "end": 484,
+      "crop": "220:400:232:300",
+      "category": "Warm-up",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {
+        "Ball lift": 23
+      },
+      "absent": []
+    },
+    {
+      "id": "warm-5",
+      "source": "val",
+      "start": 537,
+      "end": 599,
+      "crop": "220:400:506:300",
+      "category": "Warm-up",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {
+        "Ball lift": 25,
+        "Release": 41
+      },
+      "absent": []
+    },
+    {
+      "id": "warm-6",
+      "source": "val",
+      "start": 604,
+      "end": 658,
+      "crop": "220:400:412:300",
+      "category": "Warm-up",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {
+        "Release": 36
+      },
+      "absent": []
+    },
+    {
+      "id": "warm-7",
+      "source": "val",
+      "start": 766,
+      "end": 832,
+      "crop": "220:400:460:300",
+      "category": "Warm-up",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {
+        "Ball lift": 25
+      },
+      "absent": []
+    },
+    {
+      "id": "chest-pass",
+      "source": "amb",
+      "start": 42,
+      "end": 80,
+      "crop": "480:520:284:158",
+      "category": "No shot",
+      "view": "Front",
+      "hand": "Right",
+      "frames": {},
+      "absent": [
+        "Ball lift",
+        "Release"
+      ]
+    },
+    {
+      "id": "dribble-a",
+      "source": "cg",
+      "start": 0,
+      "end": 84,
+      "crop": "600:800:414:140",
+      "category": "No shot",
+      "view": "Left",
+      "hand": "Right",
+      "frames": {},
+      "absent": [
+        "Ball lift",
+        "Release"
+      ]
+    },
+    {
+      "id": "dribble-b",
+      "source": "cg",
+      "start": 93,
+      "end": 165,
+      "crop": "600:800:414:140",
+      "category": "No shot",
+      "view": "Front",
+      "hand": "Left",
+      "frames": {},
+      "absent": [
+        "Ball lift",
+        "Release"
+      ]
+    },
+    {
+      "id": "dribble-c",
+      "source": "cg",
+      "start": 169,
+      "end": 241,
+      "crop": "600:800:414:140",
+      "category": "No shot",
+      "view": "Back",
+      "hand": "Right",
+      "frames": {},
+      "absent": [
+        "Ball lift",
+        "Release"
+      ]
+    }
+  ],
+  "points": {
+    "outdoor": {
+      "size": [
+        160,
+        240
+      ],
+      "first": 27,
+      "step": 3,
+      "ball": [
+        [
+          82,
+          103,
+          9
+        ],
+        [
+          77,
+          96,
+          9
+        ],
+        [
+          66,
+          87,
+          9
+        ],
+        [
+          63,
+          79,
+          9
+        ],
+        [
+          66,
+          58,
+          9
+        ],
+        [
+          82,
+          32,
+          9
+        ]
+      ],
+      "shoulder": [
+        [
+          55,
+          114
+        ],
+        [
+          54,
+          116
+        ],
+        [
+          54,
+          120
+        ],
+        [
+          55,
+          114
+        ],
+        [
+          49,
+          106
+        ],
+        [
+          46,
+          102
+        ]
+      ]
+    },
+    "warm-2": {
+      "size": [
+        132,
+        240
+      ],
+      "first": 27,
+      "step": 2,
+      "ball": [
+        [
+          69,
+          109,
+          7
+        ],
+        [
+          70,
+          99,
+          7
+        ],
+        [
+          72,
+          86,
+          7
+        ],
+        [
+          72,
+          65,
+          7
+        ],
+        [
+          66,
+          42,
+          7
+        ],
+        [
+          61,
+          20,
+          7
+        ]
+      ],
+      "shoulder": [
+        [
+          70,
+          124
+        ],
+        [
+          72,
+          124
+        ],
+        [
+          74,
+          119
+        ],
+        [
+          76,
+          112
+        ],
+        [
+          77,
+          108
+        ],
+        [
+          78,
+          107
+        ]
+      ]
+    },
+    "warm-3": {
+      "size": [
+        132,
+        240
+      ],
+      "first": 31,
+      "step": 2,
+      "ball": [
+        [
+          72,
+          78,
+          7
+        ],
+        [
+          73,
+          74,
+          7
+        ],
+        [
+          74,
+          69,
+          7
+        ],
+        [
+          72,
+          56,
+          7
+        ],
+        [
+          69,
+          38,
+          7
+        ],
+        [
+          65,
+          19,
+          7
+        ]
+      ],
+      "shoulder": [
+        [
+          80,
+          118
+        ],
+        [
+          80,
+          114
+        ],
+        [
+          81,
+          110
+        ],
+        [
+          80,
+          106
+        ],
+        [
+          80,
+          104
+        ],
+        [
+          80,
+          104
+        ]
+      ]
+    },
+    "warm-5": {
+      "size": [
+        132,
+        240
+      ],
+      "first": 34,
+      "step": 2,
+      "ball": [
+        [
+          71,
+          109,
+          7
+        ],
+        [
+          70,
+          104,
+          7
+        ],
+        [
+          71,
+          96,
+          7
+        ],
+        [
+          71,
+          82,
+          7
+        ],
+        [
+          65,
+          62,
+          7
+        ],
+        [
+          61,
+          46,
+          7
+        ]
+      ],
+      "shoulder": [
+        [
+          77,
+          133
+        ],
+        [
+          78,
+          133
+        ],
+        [
+          78,
+          126
+        ],
+        [
+          78,
+          119
+        ],
+        [
+          78,
+          117
+        ],
+        [
+          78,
+          116
+        ]
+      ]
+    },
+    "warm-6": {
+      "size": [
+        132,
+        240
+      ],
+      "first": 29,
+      "step": 2,
+      "ball": [
+        [
+          67,
+          82,
+          7
+        ],
+        [
+          66,
+          78,
+          7
+        ],
+        [
+          66,
+          69,
+          7
+        ],
+        [
+          65,
+          51,
+          7
+        ]
+      ],
+      "shoulder": [
+        [
+          72,
+          110
+        ],
+        [
+          72,
+          107
+        ],
+        [
+          72,
+          105
+        ],
+        [
+          72,
+          103
+        ]
+      ]
+    }
+  }
+}

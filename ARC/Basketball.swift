@@ -346,3 +346,298 @@ extension Basketball {
     }
 }
 #endif
+
+#if !TRAIN_BASKETBALL
+extension Basketball {
+    // A fast ball can lose its saturated orange color in video compression.
+    // Look for a compact change against both neighboring images, with a
+    // coherent core and a quieter surround. Score in decoded pixels only.
+    func movingDisks(near point: CGPoint, radius: Double, before: Basketball, after: Basketball) -> [Ball] {
+        guard before.width == width, after.width == width, before.height == height,
+              after.height == height else { return [] }
+        let r = Int((radius*Double(height)).rounded())
+        guard r >= 4 else { return [] }
+        let ring = Ring(radius:r,width:width)
+        let x0 = Int(point.x*Double(width)), y0 = Int(point.y*Double(height))
+        let step = max(2,r/3)
+        var hits = [Ball]()
+        for y in stride(from:max(ring.pad,y0-13*r), to:min(height-ring.pad,y0+5*r), by:step) {
+            for x in stride(from:max(ring.pad,x0-5*r), to:min(width-ring.pad,x0+5*r), by:step) {
+                let at = 4*(x+y*width)
+                var red = 0, blue = 0, light = 0, texture = 0
+                for (a,_,_,_) in ring.offsets {
+                    red += Int(pixels[at+a])
+                    blue += Int(pixels[at+a+2])
+                    light += Int(pixels[at+a+1])
+                    texture += abs(Int(pixels[at+a+1])-Int(pixels[at+1]))
+                }
+                guard red >= blue-16*24, light > 16*30, light < 16*214, texture < 16*55 else { continue }
+                let contrast = motion(x,y,ring,before,after)
+                guard contrast > 0.14 else { continue }
+                let warmth = min(1,Double(red-blue)/800)
+                let quality = 3*contrast + 0.45*warmth - Double(texture)/1600
+                guard quality > 0.53 else { continue }
+                let center = CGPoint(x:Double(x)/Double(width),y:Double(y)/Double(height))
+                hits.append(Ball(center:center,radius:radius,quality:quality,source:.patch))
+            }
+        }
+        var selected = [Ball]()
+        for b in hits.sorted(by: { $0.quality > $1.quality }) {
+            if selected.contains(where: { b.distance(to:$0.center,aspect:Double(width)/Double(height)) < 1.25*radius }) { continue }
+            selected.append(b)
+            if selected.count == 6 { break }
+        }
+        return selected
+    }
+
+    // Compare a patch covering the ball and lower hands before a crossing.
+    // Compete with stationary, downward and lateral shifts as well as upward
+    // ones. A uniform or disappearing patch supplies no motion evidence.
+    func risingPatch(near point: CGPoint, radius: Double, next: Basketball,
+                     shoulderRise: Double) -> Bool {
+        let r = Int((radius * Double(height)).rounded())
+        let x = Int((point.x * Double(width)).rounded())
+        let y = Int((point.y * Double(height)).rounded())
+        guard width == next.width, height == next.height, r >= 4,
+              x >= 2*r, x < width-2*r, y >= 2*r, y < height-2*r else { return false }
+        // Limit the influence of foreground edges crossing the ball. Sample
+        // the inner disk only and bound the cost for large close-ups.
+        let step = max(1,r/8)
+        var samples = [Int]()
+        for j in stride(from:-r, through:r, by:step) {
+            for k in stride(from:-r, through:r, by:step) where j*j+k*k <= r*r/4 {
+                samples.append(4*((y+j)*width+x+k))
+            }
+        }
+        var up = Int.max, other = Int.max, bestRise = 0
+        let minRise = max(0.20*Double(r), shoulderRise*Double(height) + 0.15*Double(r))
+        for dy in -r...r {
+            for dx in (-r/2)...(r/2) {
+                let offset = 4*(dy*width+dx)
+                var error = 0
+                for i in samples {
+                    for c in 0..<3 {
+                        error += min(20,abs(Int(pixels[i+c])-Int(next.pixels[i+c+offset])))
+                    }
+                }
+                if dy < 0 {
+                    if error < up { up = error; bestRise = -dy }
+                } else {
+                    other = min(other,error)
+                }
+            }
+        }
+        return Double(bestRise) >= minRise && up < samples.count*3*15 && up < other
+    }
+
+    static func movingPath(_ reach: Shooter.Reach, hand: Hand) throws -> [Int:Ball] {
+        var frames = reach.frames
+        let start = frames[reach.first].seconds-0.32
+        let end = frames[reach.last].seconds+0.25
+        var cache = [Int:Basketball]()
+        for i in frames.indices {
+            frames[i].candidates = []
+            let t = frames[i].seconds
+            guard t >= start, t <= end,
+                  let a = frames.indices.last(where:{ frames[$0].seconds <= t-0.085 }),
+                  let b = frames.indices.first(where:{ frames[$0].seconds >= t+0.085 }),
+                  t-frames[a].seconds <= 0.15, frames[b].seconds-t <= 0.15 else { continue }
+            try Task.checkCancellation()
+            cache = cache.filter { $0.key >= a }
+            for j in [a,i,b] where cache[j] == nil { cache[j] = Basketball(frames[j].jpeg) }
+            guard let old = cache[a], let now = cache[i], let next = cache[b] else { continue }
+            frames[i].candidates = now.movingDisks(near:reach.center,radius:reach.radius,before:old,after:next)
+        }
+        return Tracking.linkedPath(frames,hand:hand,aspect:frames[0].right.aspect,rising:true).path
+    }
+}
+#endif
+
+#if !TRAIN_BASKETBALL
+extension Basketball {
+    /// A brief glimpse of the ball can be useful even with no torso.
+    /// Only offer navigation. Never infer contact or pose from these pixels.
+    static func reviewFlight(in frames: [Sample]) throws -> FlightReview? {
+        guard let aspect = frames.first?.right.aspect, frames.count >= 9 else { return nil }
+        var found: FlightReview?
+        var cache = [Int:Basketball]()
+        var searches = 0
+        for i in frames.indices {
+            try Task.checkCancellation()
+            let f = frames[i]
+            for b in f.candidates where b.source == .color && b.quality > 0.62 &&
+                (0.016...0.10).contains(b.radius) && (0.12...0.36).contains(b.center.y) {
+                // Ignore fixed signs and faces that repeat near the same spot.
+                let r = b.radius
+                if [i-3,i+3].contains(where: { k in
+                    frames.indices.contains(k) && frames[k].candidates.contains {
+                        b.distance(to:$0.center,aspect:aspect) < 0.65*r
+                    }
+                }) { continue }
+                searches += 1
+                guard searches <= 16 else { return nil }
+                cache = cache.filter { $0.key >= i-8 }
+                func disks(_ k: Int) -> [Ball] {
+                    guard frames.indices.contains(k) else { return [] }
+                    let t = frames[k].seconds
+                    guard let a = frames.indices.last(where:{ frames[$0].seconds <= t-0.08 }),
+                          let c = frames.indices.first(where:{ frames[$0].seconds >= t+0.08 }),
+                          t-frames[a].seconds < 0.15, frames[c].seconds-t < 0.15 else { return [] }
+                    for j in [a,k,c] where cache[j] == nil { cache[j] = Basketball(frames[j].jpeg) }
+                    guard let old = cache[a], let now = cache[k], let next = cache[c] else { return [] }
+                    return now.movingDisks(near:b.center,radius:r,before:old,after:next)
+                }
+                guard disks(i).contains(where: { $0.quality > 1.5 && b.distance(to:$0.center,aspect:aspect) < r }),
+                      let a = frames.indices.last(where: { frames[$0].seconds <= f.seconds-0.025 }),
+                      let c = frames.indices.first(where: { frames[$0].seconds >= f.seconds+0.025 }),
+                      f.seconds-frames[a].seconds <= 0.075, frames[c].seconds-f.seconds <= 0.075 else { continue }
+                let prior = disks(a).filter { $0.quality > 1 && $0.center.y > b.center.y+0.45*r }
+                guard !prior.isEmpty else { continue }
+                var next = disks(c).filter { $0.quality > 1.2 }
+                // A cropped disk at the top has no complete surround. Use
+                // a visible wrist near the prior ball as a separate check.
+                if f.people.contains(where: { p in
+                    [p.left,p.right].contains { arm in
+                        guard let w = arm.points[.wrist] else { return false }
+                        return b.distance(to:w,aspect:aspect) < 1.8*r
+                    }
+                }) {
+                    next += frames[c].candidates.filter {
+                        $0.source == .color && $0.center.y < 1.3*$0.radius &&
+                            (0.55...1.4).contains($0.radius/r)
+                    }
+                }
+                let t = (f.seconds-frames[a].seconds)/(frames[c].seconds-frames[a].seconds)
+                var match: FlightReview?
+                for high in next where high.center.y < b.center.y-0.8*r {
+                    guard let low = prior.first(where: { low in
+                        let rise = (low.center.y-high.center.y)/r
+                        let middle = CGPoint(x:low.center.x+t*(high.center.x-low.center.x),
+                                             y:low.center.y+t*(high.center.y-low.center.y))
+                        return (2.1...7).contains(rise) && b.distance(to:middle,aspect:aspect) < 1.05*r &&
+                            abs(high.center.x-low.center.x)*aspect < (rise+1)*r
+                    }) else { continue }
+                    match = FlightReview(index:i,ball:b,prior:.init(index:a,ball:low),later:.init(index:c,ball:high))
+                    break
+                }
+                guard let match else { continue }
+                if let previous = found {
+                    if f.seconds-frames[previous.index].seconds > 0.18 ||
+                        b.distance(to:previous.ball.center,aspect:aspect) > 5*r { return nil }
+                } else { found = match }
+            }
+        }
+        return found
+    }
+}
+#endif
+
+#if !TRAIN_BASKETBALL
+/// Local evidence of separation is weaker than a verified shooter track.
+/// It only positions the playhead for review. It cannot establish a shot.
+struct Separation: Sendable {
+    enum Evidence: String, Sendable { case opening, wristExit }
+    let index: Int
+    let evidence: Evidence
+}
+
+extension Basketball {
+    static func separation(_ flight: FlightReview, in frames: [Sample]) throws -> Separation? {
+        let i = flight.index, ball = flight.ball, r = ball.radius
+        guard let a = flight.prior, let c = flight.later,
+              frames.indices.contains(a.index), frames.indices.contains(c.index), a.index < i, i < c.index,
+              r > 0, a.ball.center.y-ball.center.y > 0.7*r,
+              ball.center.y-c.ball.center.y > 0.9*r else { return nil }
+        let t = frames[i].seconds, aspect = frames[i].right.aspect
+        let run = a.index...c.index
+        guard run.dropFirst().allSatisfy({ j in
+            (0.001...0.075).contains(frames[j].seconds-frames[j-1].seconds)
+        }), frames[c.index].seconds-frames[a.index].seconds <= 0.14 else { return nil }
+        // Reject returns to the launch area, e.g. a pump fake.
+        for f in frames.dropFirst(c.index+1).prefix(while: { $0.seconds-t <= 0.20 }) {
+            if f.candidates.contains(where: {
+                ($0.source == .model || $0.source == .both) && (0.6...1.6).contains($0.radius/r) &&
+                $0.center.y >= ball.center.y && ball.distance(to:$0.center,aspect:aspect) < 3*r
+            }) { return nil }
+        }
+        // Compare with three time-separated images. Requiring two votes
+        // tolerates a moving bystander in one of the background samples.
+        var background = [Basketball]()
+        for offset in [-0.23,-0.17,0.13] {
+            try Task.checkCancellation()
+            guard let j = frames.indices.min(by: {
+                abs(frames[$0].seconds-t-offset) < abs(frames[$1].seconds-t-offset)
+            }), abs(frames[j].seconds-t-offset) <= 0.025,
+                  let b = Basketball(frames[j].jpeg) else { return nil }
+            background.append(b)
+        }
+        guard let held = Basketball(frames[a.index].jpeg), let now = Basketball(frames[i].jpeg),
+              let away = Basketball(frames[c.index].jpeg), r*Double(now.height) >= 6,
+              (background + [held,away]).allSatisfy({ $0.width == now.width && $0.height == now.height })
+        else { return nil }
+
+        // Sample horizontal strips in ball radii, y increasing downwards.
+        // A flying ball alone also moves. Require another moving region
+        // touching its lower rim before the gap, persisting below it after.
+        func row(_ image: Basketball, _ center: CGPoint, _ y: Double, _ half: Int) -> Int {
+            let v = Int(((center.y+y*r)*Double(image.height)).rounded())
+            let u = center.x*Double(image.width)
+            var count = 0
+            for dx in -half...half {
+                let x = Int((u+Double(dx)*r*Double(image.height)/5).rounded())
+                guard (0..<image.width).contains(x), (0..<image.height).contains(v) else { continue }
+                let p = 4*(v*image.width+x)
+                var votes = 0
+                for b in background {
+                    var change = 0
+                    for k in p...p+2 { change += abs(Int(image.pixels[k])-Int(b.pixels[k])) }
+                    if change > 95 { votes += 1 }
+                }
+                if votes >= 2 { count += 1 }
+            }
+            return count
+        }
+        func occupied(_ image: Basketball, _ p: CGPoint) -> Bool {
+            [-0.25,0,0.25].reduce(0) { $0 + row(image,p,$1,2) } >= 11
+        }
+        func connected(_ image: Basketball, _ p: CGPoint) -> Bool {
+            (5...9).filter { row(image,p,Double($0)/4,4) >= 3 }.count >= 4
+        }
+        func below(_ image: Basketball) -> Bool {
+            // Integrate over a contiguous band instead of thresholding
+            // individual scanlines, which shift under scaling or mirroring.
+            let rows = (8...18).map { row(image,ball.center,Double($0)/4,6) }
+            return (0...rows.count-4).contains { start in
+                let band = rows[start..<(start+4)]
+                return band.filter { $0 >= 3 }.count >= 3 && band.reduce(0,+) >= 16
+            }
+        }
+        guard occupied(now,ball.center), !occupied(away,ball.center), below(now), below(away) else { return nil }
+        if c.ball.center.y < 1.3*c.ball.radius {
+            // At the top edge the second disk is incomplete. Require
+            // a nearby wrist that stays below the departing ball.
+            guard connected(now,ball.center), ball.center.y-c.ball.center.y > 2.5*r,
+                  let k = frames.indices.first(where: { $0 > c.index && frames[$0].seconds-frames[c.index].seconds >= 0.025 }),
+                  frames[k].seconds-frames[c.index].seconds < 0.075 else { return nil }
+            for side in Hand.allCases {
+                func wrists(_ j: Int) -> [CGPoint] {
+                    frames[j].people.compactMap { (side == .left ? $0.left : $0.right).points[.wrist] }
+                }
+                let contact = wrists(i).filter { ball.distance(to:$0,aspect:aspect) < 1.8*r }
+                guard contact.count == 1, let w = contact.first else { continue }
+                func near(_ p: CGPoint,_ q: CGPoint) -> Bool { hypot((p.x-q.x)*aspect,p.y-q.y) < 1.4*r }
+                let visible = wrists(c.index).filter { near($0,w) && $0.y-c.ball.center.y > 2.5*r }
+                if visible.count == 1, let v = visible.first, wrists(k).filter({ near($0,v) }).count == 1 {
+                    return Separation(index:c.index,evidence:.wristExit)
+                }
+            }
+            return nil
+        }
+        guard occupied(held,a.ball.center), connected(held,a.ball.center),
+              occupied(away,c.ball.center),
+              (5...7).allSatisfy({ row(now,ball.center,Double($0)/4,4) <= 2 })
+        else { return nil }
+        return Separation(index:i,evidence:.opening)
+    }
+}
+#endif

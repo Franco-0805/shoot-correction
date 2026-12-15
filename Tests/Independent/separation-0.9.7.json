@@ -1,0 +1,236 @@
+[
+  {
+    "file": "outdoor.mp4",
+    "frames": 70,
+    "modelFrames": 70,
+    "timesMS": {
+      "Arm extension": 1266.6666666666665,
+      "Ball lift": 833.3333333333334,
+      "Dip starts": 633.3333333333333,
+      "Follow-through": 1433.3333333333333,
+      "Leg drive": 1166.6666666666667,
+      "Low point": 1100,
+      "Release": 1400,
+      "Set point": 1233.3333333333335
+    },
+    "assisted": [
+      "Ball lift",
+      "Release"
+    ]
+  },
+  {
+    "file": "warm-1.mp4",
+    "frames": 68,
+    "modelFrames": 68,
+    "timesMS": {
+      "Ball lift": 933.3333333333334
+    },
+    "assisted": [
+      "Ball lift"
+    ]
+  },
+  {
+    "file": "warm-2.mp4",
+    "frames": 56,
+    "modelFrames": 56,
+    "timesMS": {
+      "Release": 1100
+    },
+    "assisted": [
+      "Release"
+    ]
+  },
+  {
+    "file": "warm-3.mp4",
+    "frames": 62,
+    "modelFrames": 62,
+    "timesMS": {
+      "Release": 1266.6666666666665
+    },
+    "assisted": [
+      "Release"
+    ]
+  },
+  {
+    "file": "warm-4.mp4",
+    "frames": 62,
+    "modelFrames": 62,
+    "timesMS": {},
+    "assisted": []
+  },
+  {
+    "file": "warm-5.mp4",
+    "frames": 62,
+    "modelFrames": 62,
+    "timesMS": {
+      "Arm extension": 1266.6666666666665,
+      "Ball lift": 800,
+      "Dip starts": 466.6666666666667,
+      "Leg drive": 1033.3333333333335,
+      "Low point": 1000,
+      "Release": 1333.3333333333333,
+      "Set point": 1233.3333333333335
+    },
+    "assisted": [
+      "Ball lift",
+      "Release"
+    ]
+  },
+  {
+    "file": "warm-6.mp4",
+    "frames": 54,
+    "modelFrames": 54,
+    "timesMS": {
+      "Release": 1133.3333333333333
+    },
+    "assisted": [
+      "Release"
+    ]
+  },
+  {
+    "file": "warm-7.mp4",
+    "frames": 66,
+    "modelFrames": 66,
+    "timesMS": {},
+    "assisted": []
+  },
+  {
+    "file": "chest-pass.mp4",
+    "frames": 38,
+    "modelFrames": 38,
+    "timesMS": {},
+    "assisted": []
+  },
+  {
+    "file": "dribble-a.mp4",
+    "frames": 84,
+    "modelFrames": 84,
+    "timesMS": {},
+    "assisted": []
+  },
+  {
+    "file": "dribble-b.mp4",
+    "frames": 72,
+    "modelFrames": 72,
+    "timesMS": {},
+    "assisted": []
+  },
+  {
+    "file": "dribble-c.mp4",
+    "frames": 72,
+    "modelFrames": 72,
+    "timesMS": {},
+    "assisted": []
+  },
+  {
+    "file": "gym-front.mp4",
+    "frames": 80,
+    "modelFrames": 80,
+    "timesMS": {
+      "Arm extension": 1433.3333333333333,
+      "Ball lift": 933.3333333333334,
+      "Dip starts": 833.3333333333334,
+      "Follow-through": 1566.6666666666667,
+      "Leg drive": 1233.3333333333335,
+      "Low point": 1200,
+      "Preparation": 333.3333333333333,
+      "Release": 1533.3333333333335,
+      "Set point": 1400
+    },
+    "assisted": [
+      "Ball lift",
+      "Release"
+    ]
+  },
+  {
+    "file": "gym-side.mp4",
+    "frames": 109,
+    "modelFrames": 109,
+    "timesMS": {
+      "Ball lift": 1366.6666666666667,
+      "Dip starts": 700,
+      "Leg drive": 1500,
+      "Low point": 1300,
+      "Preparation": 666.6666666666666
+    },
+    "assisted": [
+      "Ball lift"
+    ]
+  },
+  {
+    "file": "blocked-a.mp4",
+    "frames": 38,
+    "modelFrames": 38,
+    "timesMS": {
+      "Release": 966.6666666666666
+    },
+    "assisted": [
+      "Release"
+    ],
+    "separationEvidence": "opening"
+  },
+  {
+    "file": "blocked-b.mp4",
+    "frames": 49,
+    "modelFrames": 49,
+    "timesMS": {
+      "Release": 433.33333333333337
+    },
+    "assisted": [
+      "Release"
+    ],
+    "separationEvidence": "wristExit"
+  },
+  {
+    "file": "bounce.mp4",
+    "frames": 108,
+    "modelFrames": 108,
+    "timesMS": {},
+    "assisted": []
+  },
+  {
+    "file": "traffic-a.mp4",
+    "frames": 54,
+    "modelFrames": 54,
+    "timesMS": {
+      "Release": 1300
+    },
+    "assisted": [
+      "Release"
+    ],
+    "separationEvidence": "opening"
+  },
+  {
+    "file": "traffic-b.mp4",
+    "frames": 42,
+    "modelFrames": 42,
+    "timesMS": {
+      "Release": 1000
+    },
+    "assisted": [
+      "Release"
+    ],
+    "separationEvidence": "opening"
+  },
+  {
+    "file": "defense.mp4",
+    "frames": 36,
+    "modelFrames": 36,
+    "timesMS": {},
+    "assisted": []
+  },
+  {
+    "file": "empty-jump-a.mp4",
+    "frames": 87,
+    "modelFrames": 87,
+    "timesMS": {},
+    "assisted": []
+  },
+  {
+    "file": "empty-jump-b.mp4",
+    "frames": 90,
+    "modelFrames": 90,
+    "timesMS": {},
+    "assisted": []
+  }
+]

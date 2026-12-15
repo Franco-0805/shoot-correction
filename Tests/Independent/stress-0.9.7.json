@@ -1,0 +1,218 @@
+{
+  "first": [
+    {
+      "file": "blocked-a-mirror.mp4",
+      "frames": 38,
+      "modelFrames": 38,
+      "timesMS": {},
+      "assisted": [],
+      "flightReviewFrame": 29
+    },
+    {
+      "file": "blocked-a-crop.mp4",
+      "frames": 38,
+      "modelFrames": 38,
+      "timesMS": {
+        "Release": 966.6666666666666
+      },
+      "assisted": [
+        "Release"
+      ],
+      "separationEvidence": "opening"
+    },
+    {
+      "file": "blocked-a-reverse.mp4",
+      "frames": 38,
+      "modelFrames": 38,
+      "timesMS": {},
+      "assisted": []
+    },
+    {
+      "file": "blocked-b-mirror.mp4",
+      "frames": 49,
+      "modelFrames": 49,
+      "timesMS": {},
+      "assisted": []
+    },
+    {
+      "file": "blocked-b-crop.mp4",
+      "frames": 49,
+      "modelFrames": 49,
+      "timesMS": {},
+      "assisted": []
+    },
+    {
+      "file": "blocked-b-reverse.mp4",
+      "frames": 49,
+      "modelFrames": 49,
+      "timesMS": {},
+      "assisted": []
+    },
+    {
+      "file": "traffic-a-mirror.mp4",
+      "frames": 54,
+      "modelFrames": 54,
+      "timesMS": {
+        "Release": 1300
+      },
+      "assisted": [
+        "Release"
+      ],
+      "separationEvidence": "opening"
+    },
+    {
+      "file": "traffic-a-crop.mp4",
+      "frames": 54,
+      "modelFrames": 54,
+      "timesMS": {
+        "Release": 1300
+      },
+      "assisted": [
+        "Release"
+      ],
+      "separationEvidence": "opening"
+    },
+    {
+      "file": "traffic-a-reverse.mp4",
+      "frames": 54,
+      "modelFrames": 54,
+      "timesMS": {},
+      "assisted": []
+    },
+    {
+      "file": "traffic-b-mirror.mp4",
+      "frames": 42,
+      "modelFrames": 42,
+      "timesMS": {},
+      "assisted": [],
+      "flightReviewFrame": 29
+    },
+    {
+      "file": "traffic-b-crop.mp4",
+      "frames": 42,
+      "modelFrames": 42,
+      "timesMS": {},
+      "assisted": [],
+      "flightReviewFrame": 29
+    },
+    {
+      "file": "traffic-b-reverse.mp4",
+      "frames": 42,
+      "modelFrames": 42,
+      "timesMS": {},
+      "assisted": []
+    }
+  ],
+  "replay": [
+    {
+      "file": "blocked-a-mirror.mp4",
+      "frames": 38,
+      "modelFrames": 38,
+      "timesMS": {
+        "Release": 966.6666666666666
+      },
+      "assisted": [
+        "Release"
+      ],
+      "separationEvidence": "opening"
+    },
+    {
+      "file": "blocked-a-crop.mp4",
+      "frames": 38,
+      "modelFrames": 38,
+      "timesMS": {
+        "Release": 966.6666666666666
+      },
+      "assisted": [
+        "Release"
+      ],
+      "separationEvidence": "opening"
+    },
+    {
+      "file": "blocked-a-reverse.mp4",
+      "frames": 38,
+      "modelFrames": 38,
+      "timesMS": {},
+      "assisted": []
+    },
+    {
+      "file": "blocked-b-mirror.mp4",
+      "frames": 49,
+      "modelFrames": 49,
+      "timesMS": {},
+      "assisted": []
+    },
+    {
+      "file": "blocked-b-crop.mp4",
+      "frames": 49,
+      "modelFrames": 49,
+      "timesMS": {},
+      "assisted": []
+    },
+    {
+      "file": "blocked-b-reverse.mp4",
+      "frames": 49,
+      "modelFrames": 49,
+      "timesMS": {},
+      "assisted": []
+    },
+    {
+      "file": "traffic-a-mirror.mp4",
+      "frames": 54,
+      "modelFrames": 54,
+      "timesMS": {
+        "Release": 1300
+      },
+      "assisted": [
+        "Release"
+      ],
+      "separationEvidence": "opening"
+    },
+    {
+      "file": "traffic-a-crop.mp4",
+      "frames": 54,
+      "modelFrames": 54,
+      "timesMS": {
+        "Release": 1300
+      },
+      "assisted": [
+        "Release"
+      ],
+      "separationEvidence": "opening"
+    },
+    {
+      "file": "traffic-a-reverse.mp4",
+      "frames": 54,
+      "modelFrames": 54,
+      "timesMS": {},
+      "assisted": []
+    },
+    {
+      "file": "traffic-b-mirror.mp4",
+      "frames": 42,
+      "modelFrames": 42,
+      "timesMS": {
+        "Release": 1000
+      },
+      "assisted": [
+        "Release"
+      ],
+      "separationEvidence": "opening"
+    },
+    {
+      "file": "traffic-b-crop.mp4",
+      "frames": 42,
+      "modelFrames": 42,
+      "timesMS": {},
+      "assisted": [],
+      "flightReviewFrame": 29
+    },
+    {
+      "file": "traffic-b-reverse.mp4",
+      "frames": 42,
+      "modelFrames": 42,
+      "timesMS": {},
+      "assisted": []
+    }
+  ]
+}

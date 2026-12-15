@@ -96,17 +96,80 @@ enum Video {
                 clip.possession = recovery.run
                 clip.track(hand: hand)
             }
-            if clip.possession == nil, let release = clip.marks[.release], clip.marks[.landing] == nil,
+            if clip.marks[.lift] == nil, clip.marks[.release] == nil,
+               let proposed = Shooter.raisedSubject(in: observations) {
+                // Changing subjects should not discard visible balls. Try
+                // the original image detections with the new wrists first.
+                var retry = proposed
+                for i in retry.indices { retry[i].candidates = result[i].candidates }
+                func associate(_ frames: [Sample]) -> Clip? {
+                    var candidate = Clip(frames: frames, id: clip.id)
+                    candidate.sideView = view.isSide
+                    candidate.useRaisedSubject = true
+                    candidate.track(hand: hand)
+                    return candidate.tracking.path.isEmpty ? nil : candidate
+                }
+                if let recovered = associate(retry) {
+                    clip = recovered
+                } else {
+                    // Search again only if the first corridor missed the ball.
+                    retry = proposed
+                    try Basketball.supplement(&retry, sideView: view.isSide)
+                    if let recovered = associate(retry) { clip = recovered }
+                }
+            }
+            if clip.possession == nil, !clip.useRaisedSubject, let release = clip.marks[.release], clip.marks[.landing] == nil,
                try recoverFeet(&result, release: release, airborne: clip.marks[.takeoff] != nil) {
                 clip = Clip(frames: result, id: clip.id)
                 clip.sideView = view.isSide
                 clip.track(hand: hand)
             }
-            for side in Hand.allCases where clip.possession == nil {
+            if clip.marks[.lift] == nil, clip.marks[.release] == nil,
+               observations.contains(where: { $0.people.count > 1 }),
+               let reach = Shooter.overhead(observations) {
+                var candidate = Clip(frames:reach.frames,id:clip.id)
+                candidate.sideView = view.isSide
+                candidate.overheadPath = try Basketball.movingPath(reach,hand:hand)
+                candidate.track(hand:hand)
+                if let release = candidate.marks[.release] {
+                    if !view.isSide, let lift = Shooter.occludedLift(in:observations,reach:reach,release:release) {
+                        candidate.overheadLift = (lift,release)
+                        candidate.track(hand:hand)
+                    }
+                    clip = candidate
+                }
+            }
+            if clip.marks[.release] == nil, clip.possession == nil {
+                let crowded = observations.contains(where: { $0.people.count > 1 })
+                var flights = Tracking.flightReviews(in:observations)
+                if flights.isEmpty, clip.marks[.lift] == nil, crowded,
+                   let motion = try Basketball.reviewFlight(in:observations) {
+                    flights = [motion]
+                }
+                clip.flightReview = flights.first
+                if clip.marks.isEmpty, crowded, let peak = flights.first {
+                    for flight in flights.prefix(3) where
+                        abs(observations[flight.index].seconds-observations[peak.index].seconds) <= 0.075 {
+                        guard let evidence = try Basketball.separation(flight, in:observations) else { continue }
+                        clip.flightReview = flight
+                        clip.separation = evidence
+                        clip.track(hand:hand)
+                        break
+                    }
+                }
+            }
+            if !view.isSide, let lift = clip.marks[.lift], let release = clip.marks[.release],
+               observations.contains(where: { $0.people.count > 1 }),
+               let earlier = Shooter.earlierLift(in:observations,selected:clip.frames,tracking:clip.tracking) {
+                clip.liftReview = (hand,lift,release,earlier)
+                clip.track(hand:hand)
+            }
+            clip.finishDetection(crowded: observations.contains { $0.people.count > 1 })
+            for side in Hand.allCases where clip.possession == nil && clip.overheadPath == nil && !clip.uncertainShooter {
                 clip.wristReviews[side] = WristReview.find(in: observations, hand: side)
             }
-            clip.index = clip.marks[.lift] ?? clip.marks[.release] ?? clip.wristReviews[hand]?.rise
-                ?? clip.tracking.path.keys.min() ?? 0
+            let fallback = clip.flightReviewFrame ?? clip.wristReviews[hand]?.rise ?? clip.tracking.path.keys.min()
+            clip.index = clip.marks[.lift] ?? clip.marks[.release] ?? fallback ?? 0
         }
         await progress(1)
         return clip

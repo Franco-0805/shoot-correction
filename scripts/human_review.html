@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ARC · 投篮复核</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:924px;padding:0 24px;color:#211f1c;background:#faf7ed;font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+header,nav,.row,.controls,.buttons{display:flex;align-items:center;gap:9px}
+header{border-bottom:1px solid #dedacc;height:74px;margin-bottom:24px}
+.logo{font:1000 italic 32px Arial;letter-spacing:-2px;margin-right:6px}
+i{color:#ff6521}
+#status{margin-left:auto;color:#615e54;font-size:13px}
+progress{width:84px;accent-color:#d64b0b;height:8px}
+main{display:grid;grid-template-columns:1.08fr 1fr;gap:36px}
+[hidden]{display:none!important}
+button{cursor:pointer;font:inherit;font-weight:600;background:#fffdf7;color:inherit;border:1px solid #dbd7cc;border-radius:11px;min-height:42px;padding:7px 14px}
+button:hover{border-color:#8b8171}
+button:active{transform:translateY(1px)}
+button:focus-visible{outline:3px solid #ed8139;outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+button[aria-current=true],.dark{background:#211f1c;color:white;border-color:#211f1c}
+#viewer{display:block;padding:0;border:0;position:relative;width:100%;overflow:hidden;background:#171715;border-radius:20px;height:clamp(350px,56vh,544px);cursor:zoom-in}
+#image{width:100%;height:100%;display:block;object-fit:contain;transform-origin:50% 30%}
+#viewer.zoom{cursor:zoom-out}
+.zoom img{transform:scale(1.6)}
+#zoom{position:absolute;right:10px;bottom:10px;background:#181712b8;color:white;font-size:12px;padding:5px 9px;border-radius:8px}
+#seek{width:100%;margin:16px 0 10px;accent-color:#e95916;cursor:ew-resize}
+.controls button{padding:5px 11px;min-height:38px}
+#play{width:104px}
+#time{margin-left:auto;font-size:13px}
+nav button{flex:1;font-family:Arial}
+h1{font-size:23px;line-height:1.35;margin:20px 0 5px}
+p{margin:0;color:#625f55;font-size:14px}
+article{padding:17px 0;border-bottom:1px solid #dfdbce}
+.row{justify-content:space-between}
+h2{margin:0;font-size:18px}
+article p{margin:4px 0 11px}
+.buttons button:first-child{flex:1}
+.mark{color:#ac380b;font-weight:600;font-size:14px}
+.reset{margin-left:8px;border:0;background:transparent;font-size:13px;min-height:0;padding:3px;text-decoration:underline}
+#msg{min-height:34px;font-size:13px;padding-top:8px;color:#a33609}
+.primary{width:100%;background:#ff6827;border:0;min-height:48px;font-size:16px}
+.help{margin-top:10px;text-align:center;font-size:13px}
+footer{font-size:12px;text-align:center;color:#716d61;padding:22px 0}
+a{color:inherit}
+#done{max-width:620px;margin:auto}
+table{border-collapse:collapse;width:100%;margin:16px 0 24px;text-align:left;font-size:14px}
+td,th{padding:9px 4px;border-bottom:1px solid #dedacc}
+th{color:#6e675c}
+#done button{margin-top:18px}
+@media(max-width:740px){
+body{padding:0 14px;max-width:510px}
+main{display:flex;flex-direction:column;gap:14px}
+header{height:55px;margin-bottom:12px;gap:6px;font-size:14px}
+progress{display:none}
+.logo{font-size:25px}
+#viewer{height:39svh;min-height:228px}
+#seek{margin:9px 0 4px}
+#time{font-size:12px}
+.controls{gap:5px}
+.controls button{padding:4px 8px}
+#play{width:94px}
+h1{font-size:19px;margin-top:12px}
+article{padding:11px 0}
+article p{margin:2px 0 7px}
+}
+#kind{margin:10px 0;display:flex;align-items:center;gap:10px}
+#action{font:inherit;border:1px solid #dbd7cc;border-radius:9px;padding:6px;background:#fffdf7}
+#excluded{margin:16px 0;padding:14px;background:#fffdf7;border-radius:10px}
+</style>
+<header><span class="logo">ARC<i>.</i></span>投篮复核<span id="status"></span><progress id="meter" max="8" value="0"></progress><b id="count"></b></header>
+<main id="editor">
+<section>
+  <button id="viewer" aria-label="切换画面放大"><img id="image" alt="投篮画面"><span id="zoom">放大</span></button>
+  <input id="seek" aria-label="逐帧浏览" type="range" min="0" value="0">
+  <div class="controls">
+    <button id="play" class="dark">▶ 0.25×</button>
+    <button id="prev" aria-label="上一帧">←</button><button id="next" aria-label="下一帧">→</button>
+    <span id="time"></span>
+  </div>
+  <p class="help">左右键逐帧查看，点击画面放大</p>
+</section>
+<section>
+  <nav aria-label="选择片段"></nav>
+  <h1 id="player"></h1>
+  <p>先慢放看一遍。手或球被挡住时，选「看不清」。</p>
+  <label id="kind" hidden>动作类型
+    <select id="action">
+      <option value="shot">常规投篮</option><option value="pass">传球</option>
+      <option value="layup">上篮</option><option value="other">其他动作</option>
+      <option value="unknown">动作不确定</option>
+    </select>
+  </label>
+  <p id="excluded" hidden></p>
+  <article>
+    <div class="row"><h2>举球</h2><div><span class="mark"></span><button class="reset">清除</button></div></div>
+    <p>球从低点开始持续上升的第一帧。</p>
+    <div class="buttons"><button class="dark">标在当前帧</button><button>看不清</button></div>
+  </article>
+  <article>
+    <div class="row"><h2>出手</h2><div><span class="mark"></span><button class="reset">清除</button></div></div>
+    <p>球和投篮手的指尖之间第一次出现空隙的那一帧。</p>
+    <div class="buttons"><button class="dark">标在当前帧</button><button>看不清</button></div>
+  </article>
+  <div id="msg" role="status"></div>
+  <button class="primary" id="advance"></button>
+  <p class="help" id="hint"></p>
+</section>
+</main>
+<section id="done" hidden>
+  <h1>四段已确认</h1>
+  <p>请把下载的 ARC-review-098.json 发回对话。以下是算法建议帧与所选帧的对比，正数表示算法偏晚，负数表示偏早。</p>
+  <table>
+    <thead><tr><th>球</th><th>动作</th><th>你的帧</th><th>建议帧</th><th>差值</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <p>视频每秒 30 帧，从第 0 帧开始计数。看不清的动作不参与评分。</p>
+  <button id="download" class="primary">重新下载标注文件</button>
+</section>
+<footer>本地复核 · 画面经裁切及重采样 · <a href="https://commons.wikimedia.org/wiki/File:Ain_Star_Game_2019_-_ASVEL_-_%C3%89lan_sportif_chalonnais_-_1.webm" target="_blank" rel="noopener">Benoît Prieur · Ain Star Game 2019</a> · <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a></footer>
+<script>
+'use strict';
+const data = __ARC_DATA__;
+const $ = s => document.querySelector(s);
+const events = ['Ball lift', 'Release'];
+const letters = 'ABCD';
+const {clips, batch} = data;
+const storageKey = batch + '-review-v1';
+let state = {labels:Object.fromEntries(clips.map(c=>[c.id,{}])), complete:false, index:0, frames:clips.map(()=>0)};
+let timer;
+try {
+  const saved = JSON.parse(localStorage.getItem(storageKey));
+  if (saved) state = saved;
+} catch {}
+function save() {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    $('#status').textContent = '已保存到本机';
+  } catch {
+    $('#status').textContent = '请勿刷新';
+  }
+}
+const types = {pass:'传球',layup:'上篮',other:'其他动作',unknown:'动作不确定'};
+if(data.actions && !state.actions){
+  state.actions = {...data.actions};
+  if(state.actions[clips[state.index].id]){
+    const next = clips.findIndex(c=>!state.actions[c.id] && events.some(e=>state.labels[c.id][e]===undefined));
+    if(next>=0) state.index = next;
+  }
+}
+const action = c => state.actions?.[c.id] ?? 'shot';
+const current = () => clips[state.index];
+const marks = c => state.labels[c.id];
+const marked = c => action(c)!=="shot" ? 2 : events.filter(e=>marks(c)[e] !== undefined).length;
+const frame = () => state.frames[state.index];
+const label = value => value === 'unclear' ? '看不清' : value === undefined ? '未标记' : '第 ' + value + ' 帧';
+function pause(){
+  clearInterval(timer);
+  timer = undefined;
+  $('#play').textContent = '▶ 0.25×';
+}
+function showFrame(n){
+  const last = current().count - 1;
+  n = Math.max(0, Math.min(n, last));
+  state.frames[state.index] = n;
+  $('#image').src = 'data:image/jpeg;base64,' + current().images[n];
+  $('#time').textContent = '第 ' + n + ' 帧 · ' + (n / 30).toFixed(3) + ' s';
+  $('#seek').value = n;
+  $('#prev').disabled = n === 0;
+  $('#next').disabled = n === last;
+  $('#msg').textContent = '';
+  if (n === last) pause();
+}
+function step(n){pause(); showFrame(n)}
+function toggle(){
+  if (timer) return pause();
+  if (frame() === current().count-1) showFrame(0);
+  $('#play').textContent = 'Ⅱ 暂停';
+  timer = setInterval(()=>showFrame(frame()+1), 1000/7.5);
+}
+function update(){
+  const total = clips.reduce((n,c)=>n+marked(c),0);
+  const pending = clips.filter(c=>action(c)==='shot');
+  const needed = 2*pending.length;
+  const done = total - 2*(clips.length-pending.length);
+  $('#count').textContent = needed ? done + ' / ' + needed : '已分类';
+  $('#meter').max = Math.max(1,needed);
+  $('#meter').value = needed ? done : 1;
+  if(state.complete) return;
+  clips.forEach((c,i)=>{
+    const b = $('nav').children[i];
+    b.textContent = letters[i] + (types[action(c)] ? ' ' + types[action(c)] : marked(c) === 2 ? ' ✓' : '');
+    b.setAttribute('aria-current', String(i === state.index));
+  });
+  const kind = action(current());
+  $('#kind').hidden = !data.actions;
+  $('#action').value = kind;
+  $('#excluded').hidden = kind === 'shot';
+  $('#excluded').textContent = '已记录为' + types[kind] + '，无需标举球或出手，不计入常规投篮。';
+  document.querySelectorAll('article').forEach((a,i)=>{
+    a.hidden = kind !== 'shot';
+    const value = marks(current())[events[i]];
+    a.querySelector('.mark').textContent = label(value);
+    a.querySelector('.reset').hidden = value === undefined;
+    a.querySelector('.dark').textContent = value === undefined ? '标在当前帧' : '改为当前帧';
+  });
+  $('#advance').textContent = total === 8 ? '确认并导出标注' : '下一段 →';
+  $('#hint').textContent = total === 8 ? '确认后会锁定标注，下载 JSON 文件并显示算法结果。' : '完成 ' + needed + ' 项标注并确认后，再显示算法结果。';
+}
+function select(i){
+  pause();
+  state.index = i;
+  $('#player').textContent = letters[i] + ' · ' + current().player;
+  $('#seek').max = current().count-1;
+  $('#viewer').classList.remove('zoom');
+  $('#zoom').textContent = '放大';
+  showFrame(frame());
+  update();
+  save();
+}
+function mark(i,value){
+  pause();
+  const row = marks(current());
+  const other = row[events[1-i]];
+  if(Number.isInteger(value) && Number.isInteger(other) && (i===0 ? value>=other : value<=other)){
+    $('#msg').textContent = '举球要早于出手，请先调整其中一帧。';
+    return;
+  }
+  if(value === undefined) delete row[events[i]];
+  else row[events[i]] = value;
+  $('#msg').textContent = '';
+  save();
+  update();
+}
+$('#action').onchange = e=>{
+  pause();
+  state.actions[current().id]=e.target.value;
+  $('#msg').textContent='';
+  save();
+  update();
+};
+function download(){
+  const labels = Object.fromEntries(clips.map(c=>[c.id,action(c)==='shot' ? marks(c) : {}]));
+  const actions = data.actions ? Object.fromEntries(clips.map(c=>[c.id,action(c)])) : undefined;
+  const content = JSON.stringify({batch, fps:30, complete:true, labels, actions},null,2);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([content],{type:'application/json'}));
+  a.download = 'ARC-review-098.json';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+}
+function results(){
+  pause();
+  $('#editor').hidden = true;
+  $('#done').hidden = false;
+  clips.forEach((c,i)=>events.forEach((e,j)=>{
+    const kind = action(c);
+    if(kind !== 'shot'){
+      if(j) return;
+      const release = data.estimates[c.id].Release;
+      const status = kind === 'pass' ? (release === undefined ? '未误报' : '误报') : '单列';
+      const row = $('tbody').insertRow();
+      for(const v of [letters[i],types[kind],'—',release??'未检出',status]) row.insertCell().textContent=v;
+      return;
+    }
+    const tr = $('tbody').insertRow();
+    const human = marks(c)[e], suggested = data.estimates[c.id][e];
+    const diff = suggested - human;
+    const delta = Number.isFinite(diff) ? (diff>0?'+':'') + diff : '—';
+    for (const v of [letters[i],j?'出手':'举球',human==='unclear'?'看不清':human,suggested??'未检出',delta]){
+      tr.insertCell().textContent = v;
+    }
+  }));
+  update();
+  save();
+  scrollTo(0,0);
+}
+$('#download').onclick = download;
+$('#advance').onclick = ()=>{
+  if (clips.every(c=>marked(c)===2)){
+    state.complete = true;
+    results();
+    download();
+    return;
+  }
+  const candidates = clips.map((_,i)=>(state.index+i+1)%clips.length);
+  const next = candidates.find(i=>marked(clips[i])<2);
+  if(next === state.index) {
+    $('#msg').textContent = '还剩这段，两个动作都要标记或选择「看不清」。';
+    return;
+  }
+  select(next);
+  scrollTo(0,0);
+};
+clips.forEach((c,i)=>{
+  const b = document.createElement('button');
+  b.onclick = ()=>select(i);
+  $('nav').append(b);
+});
+document.querySelectorAll('article').forEach((a,i)=>{
+  a.querySelector('.dark').onclick = ()=>mark(i,frame());
+  a.querySelector('.buttons button:last-child').onclick = ()=>mark(i,'unclear');
+  a.querySelector('.reset').onclick = ()=>mark(i,undefined);
+});
+$('#seek').oninput = e=>step(Number(e.target.value));
+$('#prev').onclick = ()=>step(frame()-1);
+$('#next').onclick = ()=>step(frame()+1);
+$('#play').onclick = toggle;
+$('#viewer').onclick = ()=>{
+  $('#zoom').textContent = $('#viewer').classList.toggle('zoom') ? '还原' : '放大';
+};
+document.addEventListener('keydown',e=>{
+  if(state.complete || e.altKey || e.ctrlKey || e.metaKey) return;
+  if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
+    e.preventDefault();
+    step(frame() + (e.key==='ArrowRight'?1:-1));
+  } else if(e.code==='Space' && e.target.tagName!=='BUTTON'){
+    e.preventDefault();
+    if(!e.repeat) toggle();
+  }
+});
+if(state.complete) results();
+else select(state.index);
+</script>
+</html>

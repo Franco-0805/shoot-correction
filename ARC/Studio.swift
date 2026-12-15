@@ -99,7 +99,7 @@ struct Studio: View {
                     }
                     let key = slot
                     if let clip = clips[key] {
-                        if view != .hands {
+                        if view != .hands && clip.isShot {
                             if !reference {
                                 Button { showReport = true } label: {
                                     ActionLabel(title: "View shot report", icon: "chart.bar.xaxis")
@@ -113,11 +113,11 @@ struct Studio: View {
                         Review(clip: Binding(get: { clips[key] ?? clip }, set: { if clips[key] != nil { clips[key] = $0 } }),
                                hand: reference ? modelHand : hand, angle: view, moment: $moment)
                             .id(slot)
-                        if mine != nil, model != nil {
+                        if mine?.isShot == true, model?.isShot == true {
                             Button { compare = true } label: {
                                 ActionLabel(title: "Compare shots", icon: "rectangle.split.2x1")
                             }
-                        } else {
+                        } else if mine == nil || model == nil {
                             Button { reference.toggle() } label: {
                                 ActionLabel(title: reference ? "Add my shot" : "Add reference", icon: "plus")
                             }
@@ -180,20 +180,20 @@ struct Studio: View {
             Button("Clear session", role: .destructive) { clips.removeAll(); reference = false }
         }
         .sheet(isPresented: $showLibrary) {
-            let active = view == .hands ? nil : clips[slot]
+            let active = view != .hands && clips[slot]?.isShot == true ? clips[slot] : nil
             LibraryScreen(library: library, shot: active.map {
                 ShotSummary($0, hand: reference ? modelHand : hand, view: view, type: type)
             })
         }
         .sheet(isPresented: $showReport) {
-            if let mine {
+            if let mine, mine.isShot {
                 Dashboard(clip: mine, shot: ShotSummary(mine, hand: hand, view: view, type: type),
-                          reference: model.map { ShotSummary($0, hand: modelHand, view: view, type: type) },
+                          reference: model.flatMap { $0.isShot ? ShotSummary($0, hand: modelHand, view: view, type: type) : nil },
                           saved: library.profiles)
             }
         }
         .sheet(isPresented: $compare) {
-            if let mine, let model {
+            if let mine, let model, mine.isShot, model.isShot {
                 Comparison(mine: mine, model: model, hand: hand, modelHand: modelHand, angle: view, moment: moment)
             }
         }
@@ -330,3 +330,10 @@ struct Intro: View {
         }.padding(20).foregroundStyle(Palette.paper).background(Palette.ink, in: RoundedRectangle(cornerRadius: 22))
     }
 }
+
+#if os(iOS) && DEBUG
+#Preview("Shot studio") {
+    Studio(library: ReferenceLibrary(file: URL.temporaryDirectory.appendingPathComponent("ARC-preview.json")))
+        .preferredColorScheme(.light)
+}
+#endif

@@ -33,7 +33,7 @@ extension Checks {
 
         let first = sample()
         let reduced = sample(scale: 0.65)
-        precondition(first.readings.count == 12)
+        precondition(first.readings.count == 30)
         for m in Metric.allCases {
             precondition(abs(first.reading(m)!.value-reduced.reading(m)!.value) < 0.001, m.label)
         }
@@ -52,7 +52,49 @@ extension Checks {
         precondition(report.focus[0].evidence == .single)
         precondition(report.rows.first { $0.id == .liftOffset }!.delta > 160)
         precondition(report.rows.first { $0.id == .liftDuration }!.delta < -160)
-        print("PASS · 12 readings, scale invariance, missing joints, self/view/type exclusions, signed timing and review bands")
+        print("PASS · 30 readings, scale invariance, missing joints, self/view/type exclusions, signed timing and review bands")
+
+        precondition(first.angleStages == [.dip,.lift,.drive,.set,.release])
+        precondition(first.preferredAngleStage == .release)
+        precondition(sample(view: .front).preferredAngleStage == nil)
+        var partial = jumpShot()
+        partial[25].right.points[.elbow] = nil
+        var selectedClip = Clip(frames: partial)
+        selectedClip.index = 19
+        precondition(selectedClip.mark(.set))
+        selectedClip.index = 25
+        precondition(selectedClip.mark(.release))
+        let partialShot = ShotSummary(selectedClip, hand: .right, view: .right, type: .practice)
+        precondition(partialShot.preferredAngleStage == .set && partialShot.reading(.elbowRelease) == nil)
+        for stage in first.angleStages {
+            let joints = first.readings.compactMap { $0.metric.event == stage ? $0.metric.angle?.joint : nil }
+            precondition(joints == JointAngle.allCases)
+        }
+        precondition(abs(first.reading(.elbowSet)!.value - 90) < 0.001)
+        precondition(abs(first.reading(.elbowRelease)!.value - 168) < 0.001)
+        precondition(first.reading(.liftVsDrive)?.value == 0)
+        precondition(late.reading(.liftVsDrive)?.value == 167)
+        precondition(sample(lift: 8).reading(.liftVsDrive)?.value == -100)
+        precondition(abs(first.reading(.driveHeight)!.value - 100*(0.6004-0.54)/0.235) < 0.001)
+        precondition(sample(view: .back).angleStages.isEmpty)
+        let pose = Pose(points: [.hip: CGPoint(x: 0.6, y: 0.5), .shoulder: CGPoint(x: 0.5, y: 0.3),
+                                 .elbow: CGPoint(x: 0.4, y: 0.5)], aspect: 2)
+        precondition(abs(JointAngle.shoulder.degrees(in: pose)! - 90) < 0.001)
+        precondition(JointAngle.elbow.degrees(in: pose) == nil)
+        var manual = Clip(frames: jumpShot(hand: .left))
+        manual.index = 19
+        precondition(manual.mark(.set))
+        func leftShot(_ clip: Clip) -> ShotSummary {
+            ShotSummary(clip, hand: .left, view: .left, type: .practice)
+        }
+        precondition(leftShot(manual).angleStages == [.set])
+        precondition(leftShot(manual).reading(.elbowSet)?.sensitivity != nil)
+        manual.index = 20
+        precondition(manual.mark(.set))
+        precondition(abs(leftShot(manual).reading(.elbowSet)!.value - 103) < 0.001)
+        manual.action = .pass
+        precondition(leftShot(manual).readings.isEmpty)
+        print("PASS · five angle stages, shoulder aspect correction, left-hand edits, signed drive offset and ball height")
 
         let slower = sample(pace: 1.5)
         let aligned = Report(shot: slower,profile: solo)
@@ -103,7 +145,7 @@ extension Checks {
         precondition(loaded.profiles.count == 3)
         let threes = loaded.profiles.first { $0.id == threeID }!
         let three = sample(lift: 16, type: .threePoint)
-        precondition(Report(shot: three, profile: threes).rows.count == 12)
+        precondition(Report(shot: three, profile: threes).rows.count == 30)
         precondition(Report(shot: sample(type: .freeThrow), profile: threes).rows.isEmpty)
         precondition(Report(shot: three, profile: solo).rows.isEmpty)
         try loaded.remove(threeID)

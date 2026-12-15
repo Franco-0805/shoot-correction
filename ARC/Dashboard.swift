@@ -127,6 +127,12 @@ struct Dashboard: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                if shot.view.isSide && clip.isShot && !clip.uncertainShooter {
+                    AnglePanel(clip: clip, shot: shot, report: report)
+                } else if !shot.view.isSide && shot.view != .hands {
+                    Label("Film from the side to measure knee, hip, shoulder and elbow angles.", systemImage: "camera")
+                        .font(.subheadline)
+                }
                 summary(report, profile)
                 if shot.view != .hands {
                     SequencePanel(clip: clip, shot: shot, references: profile?.samples(for: shot) ?? [])
@@ -139,7 +145,9 @@ struct Dashboard: View {
                             Text(String(format: "%.3f s", clip.frames[i].seconds)).monospacedDigit()
                             Button { evidence = nil } label: { Image(systemName: "xmark.circle") }
                         }
-                        Still(frame: clip.frames[i], hand: shot.hand, skeleton: true, ball: clip.tracking.path[i])
+                        Still(frame: clip.frames[i], hand: shot.hand, skeleton: !clip.uncertainShooter,
+                              ball: clip.uncertainShooter ? nil : clip.tracking.path[i],
+                              anglePose: clip.anglePose(at:i,hand:shot.hand))
                             .frame(maxWidth: .infinity, maxHeight: 290)
                     }
                 }
@@ -176,10 +184,11 @@ struct Dashboard: View {
                 ForEach(MetricGroup.allCases) { group in
                     let data = shot.readings.filter { $0.metric.group == group }
                     if !data.isEmpty {
-                        Text(group.rawValue).font(.title2.bold())
-                        ForEach(data, id: \.metric) { item in
-                            measurement(item, report.rows.first { $0.id == item.metric })
-                            Divider()
+                        if group == .body {
+                            DisclosureGroup("All joint angles") { measurements(data, report) }
+                        } else {
+                            Text(group.rawValue).font(.title2.bold())
+                            measurements(data, report)
                         }
                     }
                 }
@@ -231,12 +240,19 @@ struct Dashboard: View {
                 } else if report.rows.contains(where: { $0.evidence == .uncertain }) {
                     Text("Some readings lack nearby frames. Check these markers before comparing.")
                 }
-                else { Text("No differences exceeded the review bands.") }
+                else { Text("No priority adjustments. Review the measurements below.") }
             } else {
                 Text(profiles.isEmpty ? "Add a different reference with the same view and shot type." : "Choose a reference above to see differences.")
             }
         }.padding(19).frame(maxWidth: .infinity,alignment: .leading)
             .foregroundStyle(Palette.paper).background(Palette.ink,in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private func measurements(_ data: [Reading], _ report: Report) -> some View {
+        ForEach(data, id: \.metric) { item in
+            measurement(item, report.rows.first { $0.id == item.metric })
+            Divider()
+        }
     }
 
     private func measurement(_ item: Reading, _ match: Finding?) -> some View {
@@ -277,7 +293,9 @@ struct Dashboard: View {
                 }
             }
             HStack {
-                if item.assisted == true {
+                if item.editedJoints == true {
+                    Text("Adjusted joints · Descriptive only")
+                } else if item.assisted == true {
                     Text("Review needed · Check the timeline")
                 } else {
                     Text((match?.hasAuto ?? item.automatic) ? "Includes auto markers" : "Manual markers")
@@ -296,7 +314,7 @@ struct Dashboard: View {
             }
             Text("At your pace rescales reference timing to your dip-to-release duration. The measured difference stays visible.")
             Text("Repeated means at least three shots and at least 75% of usable shots outside the band on the same side, including this shot. Older profiles without neighboring-frame data are descriptive only.")
-            Text("Timing uses the second event minus the first for durations. For “vs.” rows, positive means the named action came later. TL = projected shoulder-to-hip length. Height is measured above the shoulder.")
+            Text("Timing uses the second event minus the first for durations. For “vs.” rows, positive means the named action came later. TL = projected shoulder-to-hip length. Ball height uses the hip at leg drive and the shoulder at set and release.")
             Text("Missing markers and unclear joints are omitted. Compare similar camera angles. Check automatic markers before changing your form.")
         }.font(.footnote).foregroundStyle(.secondary)
     }
@@ -368,5 +386,119 @@ struct SequencePanel: View {
             Text(shot.view.isSide ? "2D movement estimates only. Force and energy transfer cannot be measured here." : "Front and back views show vertical motion only. Use a side view for knee, upper arm and elbow motion.")
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(15).background(Palette.ink.opacity(0.045),in: RoundedRectangle(cornerRadius: 18))
+    }
+}
+
+/// Show one event at a time so every angle can be checked on its source frame.
+struct AnglePanel: View {
+    let clip: Clip
+    let shot: ShotSummary
+    let report: Report
+    @State private var selection: Moment?
+    @State private var joint = JointAngle.elbow
+
+    var body: some View {
+        let stages = shot.angleStages.sorted { (clip.marks[$0] ?? 0) < (clip.marks[$1] ?? 0) }
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Joint angles").font(.title2.bold())
+            if let stage = selection ?? shot.preferredAngleStage, let i = clip.marks[stage] {
+                let values = shot.readings.filter { $0.metric.angle?.stage == stage }
+                let chosen = values.first { $0.metric.angle?.joint == joint } ?? values.first
+                HStack {
+                    ForEach(stages) { event in
+                        Button {
+                            selection = event
+                        } label: {
+                            Text(shortName(event)).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.75)
+                                .padding(.vertical, 9).frame(maxWidth: .infinity)
+                                .foregroundStyle(event == stage ? Palette.paper : Palette.ink)
+                                .background(event == stage ? Palette.ink : Palette.ink.opacity(0.055),
+                                            in: RoundedRectangle(cornerRadius: 10))
+                        }.buttonStyle(.plain).accessibilityLabel(event.rawValue)
+                            .accessibilityAddTraits(event == stage ? .isSelected : [])
+                    }
+                }
+                HStack {
+                    Text(stage.rawValue).font(.headline)
+                    Spacer()
+                    Text(String(format: "%.3f s", clip.frames[i].seconds)).monospacedDigit()
+                    Text(clip.automatic.contains(stage) ? "Estimate" : "Manual")
+                        .font(.caption.bold()).foregroundStyle(Palette.rust)
+                }
+                Still(frame: clip.frames[i], hand: shot.hand, skeleton: true,
+                      ball: clip.tracking.path[i], highlighted: chosen?.metric.angle?.joint,
+                      anglePose: clip.anglePose(at:i,hand:shot.hand))
+                    .frame(maxWidth: .infinity, maxHeight: 260)
+                HStack(spacing: 6) {
+                    ForEach(JointAngle.allCases) { site in
+                        let item = values.first { $0.metric.angle?.joint == site }
+                        let active = chosen?.metric.angle?.joint == site
+                        Button { joint = site } label: {
+                            VStack(spacing: 5) {
+                                Text(site.rawValue).font(.caption.bold())
+                                Text(degrees(item?.value)).font(.title2.bold().monospacedDigit())
+                            }
+                            .lineLimit(1).minimumScaleFactor(0.65)
+                            .padding(.vertical, 10).frame(maxWidth: .infinity)
+                            .background(active ? Palette.orange.opacity(0.16) : Palette.ink.opacity(0.05),
+                                        in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12)
+                                .strokeBorder(active ? Palette.orange : .clear, lineWidth: 2))
+                        }.buttonStyle(.plain).disabled(item == nil)
+                            .accessibilityAddTraits(active ? .isSelected : [])
+                    }
+                }
+                if let chosen, let site = chosen.metric.angle?.joint {
+                    let (a,b,c) = site.joints
+                    Text([a,b,c].map { $0.rawValue.capitalized }.joined(separator: "  ·  "))
+                        .font(.subheadline.bold())
+                    if let match = report.rows.first(where: { $0.id == chosen.metric }) {
+                        Text("Ref \(match.id.format(match.target)) (n=\(match.count))   ·   Difference \(match.id.format(match.delta, signed: true))")
+                            .font(.subheadline.bold()).foregroundStyle(Palette.rust)
+                        if match.evidence == .uncertain {
+                            Text("Check both clips before interpreting this difference.").font(.caption)
+                        }
+                    }
+                    if chosen.editedJoints == true {
+                        Text("Adjusted joints · Excluded from coaching prompts.").font(.caption.bold())
+                    }
+                    if chosen.assisted == true {
+                        Text("Check assisted markers on the timeline before comparing angles.")
+                            .font(.caption).foregroundStyle(Palette.rust)
+                    } else if chosen.editedJoints != true && chosen.sensitivity == nil {
+                        Text("Neighboring frames could not verify this angle.").font(.caption)
+                    }
+                }
+                Text("Tap a joint to see its 2D angle. A straight line is 180°. Check the overlay and adjust misplaced points in the studio.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if let value = shot.reading(.liftVsDrive) {
+                    Divider()
+                    Text(value.value == 0 ? "Ball lift and leg drive start in the same frame." :
+                            "Ball lift starts \(Int(abs(value.value))) ms \(value.value > 0 ? "after" : "before") leg drive.")
+                        .font(.subheadline.bold())
+                    if let height = shot.reading(.driveHeight) {
+                        Text("Ball center at leg drive: " + height.metric.format(height.value, signed: true) + " relative to hip.")
+                            .font(.subheadline)
+                        Text("TL is the shoulder-to-hip length. Positive means above the hip.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Text("Leg drive is estimated from the first sustained rise of the hip.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            } else {
+                Text("Mark a low point, lift, leg drive, set or release with visible joints to measure angles.")
+                    .font(.subheadline)
+            }
+        }
+    }
+
+    private func shortName(_ event: Moment) -> String {
+        switch event {
+        case .dip: return "Low"
+        case .lift: return "Lift"
+        case .drive: return "Drive"
+        case .set: return "Set"
+        default: return event.rawValue
+        }
     }
 }

@@ -1,0 +1,149 @@
+[
+  {
+    "actionReview": true,
+    "assisted": [],
+    "file": "traffic-a.mp4",
+    "flightReviewFrame": 39,
+    "frames": 54,
+    "modelFrames": 54,
+    "separationEvidence": "opening",
+    "timesMS": {}
+  },
+  {
+    "actionReview": true,
+    "assisted": [],
+    "file": "traffic-b.mp4",
+    "flightReviewFrame": 30,
+    "frames": 42,
+    "modelFrames": 42,
+    "separationEvidence": "opening",
+    "timesMS": {}
+  },
+  {
+    "actionReview": true,
+    "assisted": [],
+    "file": "blocked-a.mp4",
+    "flightReviewFrame": 29,
+    "frames": 38,
+    "modelFrames": 38,
+    "separationEvidence": "opening",
+    "timesMS": {}
+  },
+  {
+    "actionReview": true,
+    "assisted": [],
+    "file": "blocked-b.mp4",
+    "flightReviewFrame": 13,
+    "frames": 49,
+    "modelFrames": 49,
+    "separationEvidence": "wristExit",
+    "timesMS": {}
+  },
+  {
+    "actionReview": true,
+    "assisted": [],
+    "file": "blocked-a-mirror.mp4",
+    "flightReviewFrame": 29,
+    "frames": 38,
+    "modelFrames": 38,
+    "separationEvidence": "opening",
+    "timesMS": {}
+  },
+  {
+    "actionReview": true,
+    "assisted": [],
+    "file": "blocked-a-crop.mp4",
+    "flightReviewFrame": 29,
+    "frames": 38,
+    "modelFrames": 38,
+    "separationEvidence": "opening",
+    "timesMS": {}
+  },
+  {
+    "actionReview": true,
+    "assisted": [],
+    "file": "blocked-a-reverse.mp4",
+    "frames": 38,
+    "modelFrames": 38,
+    "timesMS": {}
+  },
+  {
+    "actionReview": true,
+    "assisted": [],
+    "file": "blocked-b-mirror.mp4",
+    "frames": 49,
+    "modelFrames": 49,
+    "timesMS": {}
+  },
+  {
+    "actionReview": true,
+    "assisted": [],
+    "file": "blocked-b-crop.mp4",
+    "frames": 49,
+    "modelFrames": 49,
+    "timesMS": {}
+  },
+  {
+    "actionReview": true,
+    "assisted": [],
+    "file": "blocked-b-reverse.mp4",
+    "frames": 49,
+    "modelFrames": 49,
+    "timesMS": {}
+  },
+  {
+    "actionReview": true,
+    "assisted": [],
+    "file": "traffic-a-mirror.mp4",
+    "flightReviewFrame": 39,
+    "frames": 54,
+    "modelFrames": 54,
+    "separationEvidence": "opening",
+    "timesMS": {}
+  },
+  {
+    "actionReview": true,
+    "assisted": [],
+    "file": "traffic-a-crop.mp4",
+    "flightReviewFrame": 39,
+    "frames": 54,
+    "modelFrames": 54,
+    "separationEvidence": "opening",
+    "timesMS": {}
+  },
+  {
+    "actionReview": true,
+    "assisted": [],
+    "file": "traffic-a-reverse.mp4",
+    "frames": 54,
+    "modelFrames": 54,
+    "timesMS": {}
+  },
+  {
+    "actionReview": true,
+    "assisted": [],
+    "file": "traffic-b-mirror.mp4",
+    "flightReviewFrame": 30,
+    "frames": 42,
+    "modelFrames": 42,
+    "separationEvidence": "opening",
+    "timesMS": {}
+  },
+  {
+    "actionReview": true,
+    "assisted": [],
+    "file": "traffic-b-crop.mp4",
+    "flightReviewFrame": 29,
+    "frames": 42,
+    "modelFrames": 42,
+    "timesMS": {}
+  },
+  {
+    "actionReview": true,
+    "assisted": [],
+    "file": "traffic-b-reverse.mp4",
+    "frames": 42,
+    "modelFrames": 42,
+    "timesMS": {}
+  }
+]

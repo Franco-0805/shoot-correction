@@ -1,0 +1,89 @@
+{
+  "fps": 30,
+  "toleranceFrames": 2,
+  "sources": {
+    "mad": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/4/43/Mad_Ants_VS_Drive.webm",
+      "sha256": "3c4cdac54baf838460f309bcaa412bcba7062f6ce964e9e88ce60e003ce4c731"
+    },
+    "ev3": {
+      "url": "https://upload.wikimedia.org/wikipedia/commons/b/b8/EVD-baloncesto-003.ogv",
+      "sha256": "dbdaeba292e56253e4d6d38da344fafff68fb161dac3c4301d953e8953acf54b"
+    }
+  },
+  "cases": [
+    {
+      "id": "traffic-a",
+      "source": "mad",
+      "start": 1470,
+      "end": 1524,
+      "crop": "380:480:310:0",
+      "view": "Front",
+      "hand": "Right",
+      "category": "Contested",
+      "frames": {
+        "Release": 38
+      },
+      "absent": []
+    },
+    {
+      "id": "traffic-b",
+      "source": "mad",
+      "start": 2076,
+      "end": 2118,
+      "crop": "370:480:424:0",
+      "view": "Front",
+      "hand": "Right",
+      "category": "Contested",
+      "frames": {
+        "Release": 29
+      },
+      "absent": []
+    },
+    {
+      "id": "defense",
+      "source": "mad",
+      "start": 1692,
+      "end": 1728,
+      "crop": "420:420:336:60",
+      "view": "Front",
+      "hand": "Right",
+      "category": "No shot",
+      "frames": {},
+      "absent": [
+        "Ball lift",
+        "Release"
+      ]
+    },
+    {
+      "id": "empty-jump-a",
+      "source": "ev3",
+      "start": 1248,
+      "end": 1335,
+      "crop": "158:192:80:16",
+      "view": "Right",
+      "hand": "Right",
+      "category": "No shot",
+      "frames": {},
+      "absent": [
+        "Ball lift",
+        "Release"
+      ]
+    },
+    {
+      "id": "empty-jump-b",
+      "source": "ev3",
+      "start": 1422,
+      "end": 1512,
+      "crop": "158:192:80:16",
+      "view": "Right",
+      "hand": "Right",
+      "category": "No shot",
+      "frames": {},
+      "absent": [
+        "Ball lift",
+        "Release"
+      ]
+    }
+  ]
+}
